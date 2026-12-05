@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { createReadStream, openAsBlob } from 'node:fs'
 import { access, mkdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { cidForRawHash, getBlobCidString, xrpc } from '@atproto/lex'
+import { xrpc } from '@atproto/lex-client'
+import { cidForRawHash, getBlobCidString } from '@atproto/lex-data'
 import {
   type FfmpegTools,
   type ProbeResult,

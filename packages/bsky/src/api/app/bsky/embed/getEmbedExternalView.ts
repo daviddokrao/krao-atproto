@@ -1,20 +1,14 @@
-import {
-  type AtUriString,
-  type LexMap,
-  type TypedLexMap,
-  isDidString,
-} from '@atproto/lex'
+import { type AtUriString, isDidString } from '@atproto/lex-schema'
 import { parseAtUriString } from '@atproto/syntax'
 import type { Server } from '@atproto/xrpc-server'
 import type { ServerConfig } from '../../../../config.js'
 import type { AppContext } from '../../../../context.js'
-import type { ExternalRecords } from '../../../../hydration/external.js'
 import type {
   HydrateCtx,
   HydrationState,
   Hydrator,
 } from '../../../../hydration/hydrator.js'
-import { app, com, site, social } from '../../../../lexicons/index.js'
+import { app, site } from '../../../../lexicons/index.js'
 import {
   type HydrationFnInput,
   type PresentationFnInput,
@@ -22,11 +16,9 @@ import {
   createPipeline,
   noRules,
 } from '../../../../pipeline.js'
-import { isExternalRecordUrlSafe } from '../../../../util/external/index.js'
-import {
-  getStandardSiteRecordsForUri,
-  validateStandardSiteRecordsForUrl,
-} from '../../../../util/external/standard-site.js'
+import { collectAssociations } from '../../../../util/external/associations.js'
+import { getStandardSiteRecordsForUri } from '../../../../util/external/standard-site.js'
+import { validateExternalEmbedRecord } from '../../../../util/external/validation.js'
 import type { Views } from '../../../../views/index.js'
 import { resHeaders } from '../../../util.js'
 
@@ -38,11 +30,15 @@ export default function (server: Server, ctx: AppContext) {
     presentation,
   )
   server.add(app.bsky.embed.getEmbedExternalView, {
-    auth: ctx.authVerifier.standardOptional,
+    auth: ctx.authVerifier.standardReadOptional(),
     handler: async ({ params, auth, req }) => {
       const viewer = auth.credentials.iss
       const labelers = ctx.reqLabelers(req)
-      const hydrateCtx = await ctx.hydrator.createContext({ labelers, viewer })
+      const hydrateCtx = await ctx.hydrator.createContext({
+        labelers,
+        viewer,
+        xrpcEndpoint: app.bsky.embed.getEmbedExternalView.$lxm,
+      })
       const result = await getEmbedExternalView({ ...params, hydrateCtx }, ctx)
       return {
         encoding: 'application/json',
@@ -67,6 +63,7 @@ const hydration = async (
   return ctx.hydrator.hydrateEmbedExternalViewFromUris(
     [skeleton.canonicalUri],
     params.hydrateCtx,
+    { knownInteractors: true },
   )
 }
 
@@ -81,22 +78,17 @@ const presentation = (
 
   const { associatedRefs, associatedRecords } = collectAssociations(
     canonicalUri,
-    hydration.externalRecords,
+    hydration,
+    ctx.views,
   )
 
-  // Validate before building any view: trust must not depend on whether the
-  // records happen to be renderable.
-  const standardSite = isStandardSiteUri(canonicalUri)
-  const standardSiteRecords = standardSite
-    ? getStandardSiteRecordsForUri(canonicalUri, hydration.externalRecords)
-    : undefined
-  const verified = standardSiteRecords
-    ? validateStandardSiteRecordsForUrl(
-        standardSiteRecords.document,
-        standardSiteRecords.publication,
-        params.url,
-      )
-    : isExternalRecordUrlSafe(params.url, ctx.cfg.externalRecordsSafeDomains)
+  // @NOTE Trust must not depend on whether the records happen to be renderable.
+  const verified = validateExternalEmbedRecord({
+    ref: { uri: canonicalUri },
+    url: params.url,
+    state: hydration,
+    safeDomains: ctx.cfg.externalRecordsSafeDomains,
+  })
 
   if (!verified) {
     return {
@@ -108,7 +100,11 @@ const presentation = (
   const data = ctx.views.externalRecordView(canonicalUri, hydration)
 
   let view: Output['view']
-  if (standardSiteRecords) {
+  if (isStandardSiteUri(canonicalUri)) {
+    const standardSiteRecords = getStandardSiteRecordsForUri(
+      canonicalUri,
+      hydration.externalRecords,
+    )
     const standardSiteView = ctx.views.externalEmbedFromStandardSiteRecords({
       document: standardSiteRecords.document,
       publication: standardSiteRecords.publication,
@@ -178,62 +174,6 @@ const normalizeCanonicalUri = (params: Params): AtUriString | undefined => {
     candidates.find((c) => c.collection === site.standard.publication.$type)
   return preferred?.uri
 }
-
-/**
- * Persistence policy, not render-time hydration: the canonical record (when
- * available, whatever its collection) plus only the additional collections
- * opted in here, so records baked into a post stay slim. Hydration still holds
- * the full state (e.g. recommendation, subscription and favorite records that
- * back the rendered `likers`/`subscribers` previews); those are deliberately
- * not persisted. An absent entry means no additional collections. Add a
- * collection here only when a post must carry it.
- */
-const PERSISTED_DEPENDENCY_COLLECTIONS: ReadonlyMap<string, readonly string[]> =
-  new Map<string, readonly string[]>([
-    [site.standard.document.$type, [site.standard.publication.$type]],
-    [
-      social.grain.gallery.$type,
-      [social.grain.gallery.item.$type, social.grain.photo.$type],
-    ],
-  ])
-
-/**
- * The canonical record, then the hydrated dependencies whose URI collection is
- * opted in by `PERSISTED_DEPENDENCY_COLLECTIONS` for the canonical collection.
- * Refs and associatedRecords are index-aligned, with CIDs taken from
- * hydration; unavailable records are excluded.
- */
-const collectAssociations = (
-  canonicalUri: AtUriString,
-  records: ExternalRecords,
-): { associatedRefs: StrongRef[]; associatedRecords: LexMap[] } => {
-  const associatedRefs: StrongRef[] = []
-  const associatedRecords: LexMap[] = []
-  const canonicalCollection = parseRecordUri(canonicalUri)?.collection
-  const persisted =
-    (canonicalCollection &&
-      PERSISTED_DEPENDENCY_COLLECTIONS.get(canonicalCollection)) ||
-    []
-  const uris = [
-    canonicalUri,
-    ...[...records.keys()].filter((uri) => uri !== canonicalUri),
-  ]
-  for (const uri of uris) {
-    const info = records.get(uri)
-    if (!info) continue
-    if (uri !== canonicalUri) {
-      const collection = parseRecordUri(uri)?.collection
-      if (!collection || !persisted.includes(collection)) continue
-    }
-    associatedRefs.push(
-      com.atproto.repo.strongRef.$build({ uri, cid: info.cid }),
-    )
-    associatedRecords.push(info.record as TypedLexMap)
-  }
-  return { associatedRefs, associatedRecords }
-}
-
-type StrongRef = com.atproto.repo.strongRef.Main
 
 type Context = {
   hydrator: Hydrator

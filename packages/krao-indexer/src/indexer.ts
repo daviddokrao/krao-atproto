@@ -1,6 +1,7 @@
 import type { EvmRpcForChain } from '@krao/wallet'
 import type { IdResolver } from '@atproto/identity'
-import { type Cid, type LexMap, lexParse } from '@atproto/lex'
+import type { Cid, LexMap } from '@atproto/lex-data'
+import { lexParse } from '@atproto/lex-json'
 import { type Event, Firehose } from '@atproto/sync'
 import { AtUri } from '@atproto/syntax'
 import type { EvmRpc } from './chain.js'

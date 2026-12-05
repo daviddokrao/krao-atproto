@@ -14,7 +14,7 @@ import {
   verifyWalletProof,
 } from '@krao/wallet'
 import { MINUTE } from '@atproto/common'
-import type { LexMap } from '@atproto/lex'
+import type { LexMap } from '@atproto/lex-data'
 import {
   type DidString,
   type HandleString,

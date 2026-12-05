@@ -1,0 +1,532 @@
+{
+  "version": 2,
+  "resolvers": [
+    {
+      "type": "directory",
+      "path": "../../lexicons",
+      "include": ["com.atproto.*", "tools.ozone.*", "net.krao.*"]
+    },
+    { "type": "directory", "path": "../../lexicons-overrides" },
+    {
+      "type": "directory",
+      "path": "../api/lexicons",
+      "include": ["app.bsky.*", "chat.bsky.*"]
+    }
+  ],
+  "lexicons": [
+    "app.bsky.feed.describeFeedGenerator",
+    "app.bsky.feed.getFeedSkeleton",
+    "app.bsky.unspecced.getOnboardingSuggestedStarterPacksSkeleton",
+    "app.bsky.unspecced.getOnboardingSuggestedUsersSkeleton",
+    "app.bsky.unspecced.getSuggestedFeedsSkeleton",
+    "app.bsky.unspecced.getSuggestedStarterPacksSkeleton",
+    "app.bsky.unspecced.getSuggestedUsersForDiscoverSkeleton",
+    "app.bsky.unspecced.getSuggestedUsersForExploreSkeleton",
+    "app.bsky.unspecced.getSuggestedUsersForSeeMoreSkeleton",
+    "app.bsky.unspecced.getSuggestedUsersSkeleton",
+    "app.bsky.unspecced.getSuggestionsSkeleton",
+    "app.bsky.unspecced.getTrendingTopics",
+    "app.bsky.unspecced.getTrendsSkeleton",
+    "net.krao.account.exportData",
+    "net.krao.actor.getChainProfiles",
+    "net.krao.actor.getOnchainProfile",
+    "net.krao.actor.getSupportHistory",
+    "net.krao.actor.resolveNft",
+    "net.krao.community.approval",
+    "net.krao.community.ban",
+    "net.krao.community.defs",
+    "net.krao.community.getCommunity",
+    "net.krao.community.getFeed",
+    "net.krao.community.getMembers",
+    "net.krao.community.getPendingMembers",
+    "net.krao.community.hide",
+    "net.krao.community.listCommunities",
+    "net.krao.community.listMyCommunities",
+    "net.krao.community.membership",
+    "net.krao.community.moderator",
+    "net.krao.community.profile",
+    "net.krao.community.submission",
+    "net.krao.creator.defs",
+    "net.krao.creator.getStats",
+    "net.krao.creator.getTopSupporters",
+    "net.krao.feed.getTipTotals",
+    "net.krao.feed.getTips",
+    "net.krao.gate.getContent",
+    "net.krao.gate.getRules",
+    "net.krao.gate.moderation.getContent",
+    "net.krao.gate.moderation.listAccessLog",
+    "net.krao.gate.putContent",
+    "net.krao.gate.uploadMedia",
+    "net.krao.indexer.admin.replayFailedEvents",
+    "net.krao.membership.defs",
+    "net.krao.membership.getPlans",
+    "net.krao.membership.getStatus",
+    "net.krao.membership.listMembers",
+    "net.krao.membership.listMyMemberships",
+    "net.krao.membership.payment",
+    "net.krao.membership.plan",
+    "net.krao.miniapp.admin.approve",
+    "net.krao.miniapp.admin.listPending",
+    "net.krao.miniapp.admin.revoke",
+    "net.krao.miniapp.app",
+    "net.krao.miniapp.defs",
+    "net.krao.miniapp.getApp",
+    "net.krao.miniapp.listApproved",
+    "net.krao.nft.admin.putCollection",
+    "net.krao.nft.admin.removeCollection",
+    "net.krao.nft.defs",
+    "net.krao.nft.listCollections",
+    "net.krao.poll.defs",
+    "net.krao.poll.getPolls",
+    "net.krao.poll.getResults",
+    "net.krao.poll.poll",
+    "net.krao.poll.vote",
+    "net.krao.safety.admin.addDomain",
+    "net.krao.safety.admin.listDomains",
+    "net.krao.safety.admin.removeDomain",
+    "net.krao.safety.checkAddresses",
+    "net.krao.safety.checkLinks",
+    "net.krao.safety.defs",
+    "net.krao.token.admin.putToken",
+    "net.krao.token.admin.removeToken",
+    "net.krao.token.admin.samplePrices",
+    "net.krao.token.defs",
+    "net.krao.token.getFeed",
+    "net.krao.token.getPriceHistory",
+    "net.krao.token.getToken",
+    "net.krao.token.listTokens",
+    "net.krao.wallet.defs",
+    "net.krao.wallet.inspectSignature",
+    "net.krao.wallet.simulate"
+  ],
+  "resolutions": {
+    "app.bsky.actor.defs": {
+      "uri": "file://../api/lexicons/app/bsky/actor/defs.json",
+      "cid": "bafyreie3uuncw2bv7knp3cqsewui4n4urlawoeuassxabqipoldxb2tnoq"
+    },
+    "app.bsky.embed.defs": {
+      "uri": "file://../api/lexicons/app/bsky/embed/defs.json",
+      "cid": "bafyreibvucawor4ulbdorsclmbqdmknh27smp6xgswnxrfwthpeymebcxu"
+    },
+    "app.bsky.embed.external": {
+      "uri": "file://../api/lexicons/app/bsky/embed/external.json",
+      "cid": "bafyreicj23y55jj33krl4bhvgwojnepqmxutkkusnr5pon5cuxjrmoeu5q"
+    },
+    "app.bsky.embed.gallery": {
+      "uri": "file://../api/lexicons/app/bsky/embed/gallery.json",
+      "cid": "bafyreiepstd4a7mqporspzs5hdfy6azgqcp27z45haiiwjcyvxd2pnhkoi"
+    },
+    "app.bsky.embed.images": {
+      "uri": "file://../api/lexicons/app/bsky/embed/images.json",
+      "cid": "bafyreicujlvqddnkymznsffom2b767rjlhqqsmda22425nxmgykfumfofq"
+    },
+    "app.bsky.embed.record": {
+      "uri": "file://../api/lexicons/app/bsky/embed/record.json",
+      "cid": "bafyreifz7sor4mllq4qr6jurueccc4gnl7hzdyygo3zyv2d4pvxaeifkp4"
+    },
+    "app.bsky.embed.recordWithMedia": {
+      "uri": "file://../api/lexicons/app/bsky/embed/recordWithMedia.json",
+      "cid": "bafyreiefmmbj3sbvkn6skzhnpmc7ts5fodu3p6zd2bmuetq3ro5x7fuko4"
+    },
+    "app.bsky.embed.video": {
+      "uri": "file://../api/lexicons/app/bsky/embed/video.json",
+      "cid": "bafyreienkrtmhhf45ah742jkltbt53kbk7om53yl42rvjho4vkbka5zg3m"
+    },
+    "app.bsky.feed.defs": {
+      "uri": "file://../api/lexicons/app/bsky/feed/defs.json",
+      "cid": "bafyreiffvegm3vgicpnshatr6545nqbzhrf26kz2jcemmpfiqtsc6ptnk4"
+    },
+    "app.bsky.feed.describeFeedGenerator": {
+      "uri": "file://../api/lexicons/app/bsky/feed/describeFeedGenerator.json",
+      "cid": "bafyreidm5fnbj57xya464srbub7sblzgstoruaew4gd2i3fl4kv6fmvrhe"
+    },
+    "app.bsky.feed.getFeedSkeleton": {
+      "uri": "file://../api/lexicons/app/bsky/feed/getFeedSkeleton.json",
+      "cid": "bafyreihwjqh3bhmfth4o456nefg6tzogvhcmkrcplask7vr3yjbguonb6i"
+    },
+    "app.bsky.feed.postgate": {
+      "uri": "file://../api/lexicons/app/bsky/feed/postgate.json",
+      "cid": "bafyreiafhomxs2vnlo5tgmxsgadugke6fxxgm5hgt6y62bs35fmdfkngv4"
+    },
+    "app.bsky.feed.threadgate": {
+      "uri": "file://../api/lexicons/app/bsky/feed/threadgate.json",
+      "cid": "bafyreihffhuqzvlvrkcuus2sdpnvw262y5t376tvy3jyjqtdys4ki2frw4"
+    },
+    "app.bsky.graph.defs": {
+      "uri": "file://../api/lexicons/app/bsky/graph/defs.json",
+      "cid": "bafyreif4fsnrzrdprbwqejyrogpebqkue4n2klkspovfj5475qgb7szk3i"
+    },
+    "app.bsky.labeler.defs": {
+      "uri": "file://../api/lexicons/app/bsky/labeler/defs.json",
+      "cid": "bafyreifqglgo4mzx72bs266jumlopl3xppqgk5eg5u63l34tjkuy3vsfya"
+    },
+    "app.bsky.notification.defs": {
+      "uri": "file://../api/lexicons/app/bsky/notification/defs.json",
+      "cid": "bafyreigj3h2srtgnai46quxnkal3vzpkje4xmsirrydfpopaa2azammkwq"
+    },
+    "app.bsky.richtext.facet": {
+      "uri": "file://../api/lexicons/app/bsky/richtext/facet.json",
+      "cid": "bafyreidmfvmmnzqxgkwexzt73uopc4kiycmdogbedw4ijduxobwvla6sua"
+    },
+    "app.bsky.unspecced.defs": {
+      "uri": "file://../api/lexicons/app/bsky/unspecced/defs.json",
+      "cid": "bafyreic4tv275uaol2sdm364bmytwe7sxaqu452evvbaxibfk4kkc43hby"
+    },
+    "app.bsky.unspecced.getOnboardingSuggestedStarterPacksSkeleton": {
+      "uri": "file://../../lexicons-overrides/app/bsky/unspecced/getOnboardingSuggestedStarterPacksSkeleton.json",
+      "cid": "bafyreigw33v7niftbttd3v26obyzue2ir7faounjhcbhmpq4wjqtl5c3ve"
+    },
+    "app.bsky.unspecced.getOnboardingSuggestedUsersSkeleton": {
+      "uri": "file://../api/lexicons/app/bsky/unspecced/getOnboardingSuggestedUsersSkeleton.json",
+      "cid": "bafyreih6jzcjmhti4gnbktbzfuy2gkjndfapdnh2ail2ewzdlgs3mnoiru"
+    },
+    "app.bsky.unspecced.getSuggestedFeedsSkeleton": {
+      "uri": "file://../../lexicons-overrides/app/bsky/unspecced/getSuggestedFeedsSkeleton.json",
+      "cid": "bafyreihej7se2qwff4ea5er7le3l7hh5v4murkko4mtyy3cm2tmyup7gcy"
+    },
+    "app.bsky.unspecced.getSuggestedStarterPacksSkeleton": {
+      "uri": "file://../../lexicons-overrides/app/bsky/unspecced/getSuggestedStarterPacksSkeleton.json",
+      "cid": "bafyreicctxc3mt3ndxa5s6aat7awhcafdjz2es52jkmdor5gly2wa4yk74"
+    },
+    "app.bsky.unspecced.getSuggestedUsersForDiscoverSkeleton": {
+      "uri": "file://../api/lexicons/app/bsky/unspecced/getSuggestedUsersForDiscoverSkeleton.json",
+      "cid": "bafyreianbid6fqzvzwg7xpidc253hzczwivylvm2z2bdrfdwhq63r4rtwm"
+    },
+    "app.bsky.unspecced.getSuggestedUsersForExploreSkeleton": {
+      "uri": "file://../api/lexicons/app/bsky/unspecced/getSuggestedUsersForExploreSkeleton.json",
+      "cid": "bafyreiahheakbmjhfpkxwsip7qpv2ejtarti3lsra2wqmjzz2kzjkcbtrq"
+    },
+    "app.bsky.unspecced.getSuggestedUsersForSeeMoreSkeleton": {
+      "uri": "file://../api/lexicons/app/bsky/unspecced/getSuggestedUsersForSeeMoreSkeleton.json",
+      "cid": "bafyreic7dxfkygf5vo4df5gj6v5fwv5jkfmozg5z5duxtzjhrhcg4rt7dm"
+    },
+    "app.bsky.unspecced.getSuggestedUsersSkeleton": {
+      "uri": "file://../api/lexicons/app/bsky/unspecced/getSuggestedUsersSkeleton.json",
+      "cid": "bafyreibvcocfbsxbf2s2rzuvcovkoyq6m7yz3csxrd6mdeoiwmkjqucxke"
+    },
+    "app.bsky.unspecced.getSuggestionsSkeleton": {
+      "uri": "file://../api/lexicons/app/bsky/unspecced/getSuggestionsSkeleton.json",
+      "cid": "bafyreiftdh7etcw5rkoruhixbjikw5p35c2v2r6rdeujol5iql6hpru254"
+    },
+    "app.bsky.unspecced.getTrendingTopics": {
+      "uri": "file://../api/lexicons/app/bsky/unspecced/getTrendingTopics.json",
+      "cid": "bafyreibsh44yasve5t73att24aa6qqqth4ukqekkmn527w45p3nobo5d6e"
+    },
+    "app.bsky.unspecced.getTrendsSkeleton": {
+      "uri": "file://../api/lexicons/app/bsky/unspecced/getTrendsSkeleton.json",
+      "cid": "bafyreigx7kopvinimh4guojhi37oiu34o75i3xu7zohrnghselwbj2lgju"
+    },
+    "com.atproto.label.defs": {
+      "uri": "file://../../lexicons/com/atproto/label/defs.json",
+      "cid": "bafyreianoilzgo2njqfwuuwcv3trfsvc452wtmmfo4jgfq7ypkkysi2kdi"
+    },
+    "com.atproto.moderation.defs": {
+      "uri": "file://../../lexicons/com/atproto/moderation/defs.json",
+      "cid": "bafyreibecurmetfii4q7oa7ki5qi2uuaimjqe6phdlxmy3rlypsvvolstm"
+    },
+    "com.atproto.repo.strongRef": {
+      "uri": "file://../../lexicons/com/atproto/repo/strongRef.json",
+      "cid": "bafyreifbx7dk2lqddlzbar7n5sihedkz5b5ganyrbpcme7yyah65iv62ce"
+    },
+    "net.krao.account.exportData": {
+      "uri": "file://../../lexicons/net/krao/account/exportData.json",
+      "cid": "bafyreibfv2ijhgtspd2vyr3ma6gueo3lcejhfspfttc34k7pq55ylxc66q"
+    },
+    "net.krao.actor.defs": {
+      "uri": "file://../../lexicons/net/krao/actor/defs.json",
+      "cid": "bafyreihjrvob2oieegyglo5vsnbqde2q6362ceacr6roytvgyxwnlwqcru"
+    },
+    "net.krao.actor.getChainProfiles": {
+      "uri": "file://../../lexicons/net/krao/actor/getChainProfiles.json",
+      "cid": "bafyreiackpgbrjokkf35jln3g4thfanpea3puxhze3kk23xacmiklsvdhu"
+    },
+    "net.krao.actor.getOnchainProfile": {
+      "uri": "file://../../lexicons/net/krao/actor/getOnchainProfile.json",
+      "cid": "bafyreigjlzhuekzvicoi732xrd4yrwxpknbhijn2nzybq3e3wforn5fleu"
+    },
+    "net.krao.actor.getSupportHistory": {
+      "uri": "file://../../lexicons/net/krao/actor/getSupportHistory.json",
+      "cid": "bafyreibodclkylj62vx4d2l7dfsmpvdwjolwmso7uwgbitoebfbzu263yu"
+    },
+    "net.krao.actor.resolveNft": {
+      "uri": "file://../../lexicons/net/krao/actor/resolveNft.json",
+      "cid": "bafyreibkujvinijdopwloktqt5hupezfashefquipove6hpo65vskcepay"
+    },
+    "net.krao.chain.defs": {
+      "uri": "file://../../lexicons/net/krao/chain/defs.json",
+      "cid": "bafyreih6l66qa5owibdipj6jzru3ia4muakthkfqsfup6egosxqx5s23yi"
+    },
+    "net.krao.community.approval": {
+      "uri": "file://../../lexicons/net/krao/community/approval.json",
+      "cid": "bafyreidzv3sb2qczotdodpnvw2tzbjtfivu3bkewqem7k5dezv7nfhmhfq"
+    },
+    "net.krao.community.ban": {
+      "uri": "file://../../lexicons/net/krao/community/ban.json",
+      "cid": "bafyreibs2xgo65oyxkdnsadw45ukxmrckcsidp7cjm4fedpesewgdh6pbe"
+    },
+    "net.krao.community.defs": {
+      "uri": "file://../../lexicons/net/krao/community/defs.json",
+      "cid": "bafyreieqwgdzr4kgnadz7345xtdiiofust32rmwixo3xjodxdb44inr7vy"
+    },
+    "net.krao.community.getCommunity": {
+      "uri": "file://../../lexicons/net/krao/community/getCommunity.json",
+      "cid": "bafyreie64tdxeokoliyixziqqkvuqov2a7cgclxmbtlmxkroazycdtivwi"
+    },
+    "net.krao.community.getFeed": {
+      "uri": "file://../../lexicons/net/krao/community/getFeed.json",
+      "cid": "bafyreid5q72bp5awzdnex4si6j6hsp4b7bppjjrnk3ygq3uum2ehonhxn4"
+    },
+    "net.krao.community.getMembers": {
+      "uri": "file://../../lexicons/net/krao/community/getMembers.json",
+      "cid": "bafyreibhwnjjsvw3exjrpbdeqp6cpftziu5sewq2z6z645ijfet22vtviu"
+    },
+    "net.krao.community.getPendingMembers": {
+      "uri": "file://../../lexicons/net/krao/community/getPendingMembers.json",
+      "cid": "bafyreidcvl6cyszhzl32uecjufyluh56a52kxiftzko2shfh5ozkzonqam"
+    },
+    "net.krao.community.hide": {
+      "uri": "file://../../lexicons/net/krao/community/hide.json",
+      "cid": "bafyreidy5sfgxlwttot4fq3zs3i7agzc63u3kogn7sqaw42cofbljpc3y4"
+    },
+    "net.krao.community.listCommunities": {
+      "uri": "file://../../lexicons/net/krao/community/listCommunities.json",
+      "cid": "bafyreifh5mzcg2yuhir4rcxqrditcxzkyh6scfk4ptkqhlnsamxobk27ci"
+    },
+    "net.krao.community.listMyCommunities": {
+      "uri": "file://../../lexicons/net/krao/community/listMyCommunities.json",
+      "cid": "bafyreifvtwd326vzi7d6okpzwzeofy4rplkqsz7xmogcvongnkcqk33otu"
+    },
+    "net.krao.community.membership": {
+      "uri": "file://../../lexicons/net/krao/community/membership.json",
+      "cid": "bafyreibcduqflgktewthn6cgavnmntg46luhjuf7zh5ysovdct434e7aqm"
+    },
+    "net.krao.community.moderator": {
+      "uri": "file://../../lexicons/net/krao/community/moderator.json",
+      "cid": "bafyreigjimu2obzxdqjxq5hk27bhumibgypbrxsqneup2k3wrwb5ay7o2y"
+    },
+    "net.krao.community.profile": {
+      "uri": "file://../../lexicons/net/krao/community/profile.json",
+      "cid": "bafyreidyik5zn5pmidrumnb422deljgforvkaqy34g4gwe73oladb4komy"
+    },
+    "net.krao.community.submission": {
+      "uri": "file://../../lexicons/net/krao/community/submission.json",
+      "cid": "bafyreif63rkvseqvqwvclppxwv6dlm2oxznfcms5lsurpon7jjv6dihqci"
+    },
+    "net.krao.creator.defs": {
+      "uri": "file://../../lexicons/net/krao/creator/defs.json",
+      "cid": "bafyreigls4hbiudkjurs4j4mswdey3z65cgkwwsut2vjjbbke3dwbevnyi"
+    },
+    "net.krao.creator.getStats": {
+      "uri": "file://../../lexicons/net/krao/creator/getStats.json",
+      "cid": "bafyreidj2lwt5pzmf7lv4oepnlcbvvnltugbzxf2lgabyoe7qfnmpsuo2u"
+    },
+    "net.krao.creator.getTopSupporters": {
+      "uri": "file://../../lexicons/net/krao/creator/getTopSupporters.json",
+      "cid": "bafyreibzllks4sej6on6t3tmy7rb3ayksiufy5vt3yfa6ugmhh5txfxhxa"
+    },
+    "net.krao.feed.defs": {
+      "uri": "file://../../lexicons/net/krao/feed/defs.json",
+      "cid": "bafyreihdkdd4gw25ms4a4d3jartsuzsgnhdc4jmn73zwwlqigeikk3xch4"
+    },
+    "net.krao.feed.getTipTotals": {
+      "uri": "file://../../lexicons/net/krao/feed/getTipTotals.json",
+      "cid": "bafyreicxsfgnrj3igv35li5fx4kw6bkwvxtzodttstpuzqbdjb754s7r2m"
+    },
+    "net.krao.feed.getTips": {
+      "uri": "file://../../lexicons/net/krao/feed/getTips.json",
+      "cid": "bafyreifofpzmgsy6kkyiysnscxedwpljov2fj7x7j63qtzqvvd75sxr7aa"
+    },
+    "net.krao.gate.defs": {
+      "uri": "file://../../lexicons/net/krao/gate/defs.json",
+      "cid": "bafyreice7o6pb44c7kfjks4qdgzzajinvnbpg5dqgwxlg72lkx7cbost3q"
+    },
+    "net.krao.gate.getContent": {
+      "uri": "file://../../lexicons/net/krao/gate/getContent.json",
+      "cid": "bafyreigma3lvryngjscvhpbn4p2cywo2j45u6hsnmhtp4zkqe4nyln3s4q"
+    },
+    "net.krao.gate.getRules": {
+      "uri": "file://../../lexicons/net/krao/gate/getRules.json",
+      "cid": "bafyreibwcuk3nftjuyc4pdefliubvfhasqghy66vbxc3bqeusyq4yn32ui"
+    },
+    "net.krao.gate.moderation.getContent": {
+      "uri": "file://../../lexicons/net/krao/gate/moderation/getContent.json",
+      "cid": "bafyreigqet267bz4cpwpccuqbwwphyk4fs4iieopw2r3z34mkf767x2fye"
+    },
+    "net.krao.gate.moderation.listAccessLog": {
+      "uri": "file://../../lexicons/net/krao/gate/moderation/listAccessLog.json",
+      "cid": "bafyreibxwkd5ovdxaa5w2asb62kixfc4ewxxsmepf5dfemmtwlj6scttqe"
+    },
+    "net.krao.gate.putContent": {
+      "uri": "file://../../lexicons/net/krao/gate/putContent.json",
+      "cid": "bafyreieuzhjefjcoz4rys3ff6idpexx3ob7s6lniqorfhx7qwpslutkoqy"
+    },
+    "net.krao.gate.uploadMedia": {
+      "uri": "file://../../lexicons/net/krao/gate/uploadMedia.json",
+      "cid": "bafyreic7uyeux4q5vj2li77dhsljtcqzseaaizvbilppj67qpa7ne2uogy"
+    },
+    "net.krao.indexer.admin.replayFailedEvents": {
+      "uri": "file://../../lexicons/net/krao/indexer/admin/replayFailedEvents.json",
+      "cid": "bafyreif26bqo2rgxmbjb445a2xcxpwm4wtqqw7rp6xqlzzw44b3memfk54"
+    },
+    "net.krao.membership.defs": {
+      "uri": "file://../../lexicons/net/krao/membership/defs.json",
+      "cid": "bafyreifaf4so5hwq5qhysqr5uscimbn6ybn4nomjxxapn5zbssfry2ac6i"
+    },
+    "net.krao.membership.getPlans": {
+      "uri": "file://../../lexicons/net/krao/membership/getPlans.json",
+      "cid": "bafyreie3wmsqauxr4j5ed6rvglfzyzrxfg5axosxujaakvvgzi5mjbbtja"
+    },
+    "net.krao.membership.getStatus": {
+      "uri": "file://../../lexicons/net/krao/membership/getStatus.json",
+      "cid": "bafyreiavnae2fbcekxnnoq6c3auje6dyxoopsyughx4dpa7qwhswmqh7bm"
+    },
+    "net.krao.membership.listMembers": {
+      "uri": "file://../../lexicons/net/krao/membership/listMembers.json",
+      "cid": "bafyreieicnmpuo4nljo2u46des2cir5ugmk44ln6jaaabhzpjpz6y76soa"
+    },
+    "net.krao.membership.listMyMemberships": {
+      "uri": "file://../../lexicons/net/krao/membership/listMyMemberships.json",
+      "cid": "bafyreihk5qdsuhv5pyquvihwlkk35ewpqizlbo7bpnsrxqzd57klyzlwv4"
+    },
+    "net.krao.membership.payment": {
+      "uri": "file://../../lexicons/net/krao/membership/payment.json",
+      "cid": "bafyreia5vjya5dga6ylpujqv2pfcudvhtosbdd7mpvylqlcbl7enugaqhe"
+    },
+    "net.krao.membership.plan": {
+      "uri": "file://../../lexicons/net/krao/membership/plan.json",
+      "cid": "bafyreiaojegvm7hgfg5aoy74wq4zgl3lbe7uferqk4j44sh24arbp6fpwa"
+    },
+    "net.krao.miniapp.admin.approve": {
+      "uri": "file://../../lexicons/net/krao/miniapp/admin/approve.json",
+      "cid": "bafyreieni5cqgl23xc6pjra6yz4er7zxq5as526nzgyg3amdl4tztugoa4"
+    },
+    "net.krao.miniapp.admin.listPending": {
+      "uri": "file://../../lexicons/net/krao/miniapp/admin/listPending.json",
+      "cid": "bafyreiba4njtat3sshxsn54ck6rnexvniuhmiv3hnoeefi6snsraxsskxq"
+    },
+    "net.krao.miniapp.admin.revoke": {
+      "uri": "file://../../lexicons/net/krao/miniapp/admin/revoke.json",
+      "cid": "bafyreidebrozwzpisn2ehntzlfv6aeu3dmuaysgi6nhsofpawahldz3gm4"
+    },
+    "net.krao.miniapp.app": {
+      "uri": "file://../../lexicons/net/krao/miniapp/app.json",
+      "cid": "bafyreiggrb3e7npypvdhhwzsbkcmjsnyw6s6unmsh2te3l5d25spntuto4"
+    },
+    "net.krao.miniapp.defs": {
+      "uri": "file://../../lexicons/net/krao/miniapp/defs.json",
+      "cid": "bafyreib3mhg4orpzy7klot63ccrgbuho3gzwvrtrau7iqavhetnrog5aly"
+    },
+    "net.krao.miniapp.getApp": {
+      "uri": "file://../../lexicons/net/krao/miniapp/getApp.json",
+      "cid": "bafyreicldgrwtc4no5jaeydke3jq6kp5rb66qqxx2koqpwjy6o66rz2zva"
+    },
+    "net.krao.miniapp.listApproved": {
+      "uri": "file://../../lexicons/net/krao/miniapp/listApproved.json",
+      "cid": "bafyreihnwqlnq2fhtqcayujut5hbjrdnunbjtn3fx7cfdas5hmi7rko2re"
+    },
+    "net.krao.nft.admin.putCollection": {
+      "uri": "file://../../lexicons/net/krao/nft/admin/putCollection.json",
+      "cid": "bafyreid3pwroourqhqtejerlqs4uzbzkvcalkgc6ne3ulo46whcfxqmmka"
+    },
+    "net.krao.nft.admin.removeCollection": {
+      "uri": "file://../../lexicons/net/krao/nft/admin/removeCollection.json",
+      "cid": "bafyreid2oxumbrb4i5tji2bow5fh5y37zg2ogt6aplvqfhv7ltxf7qze24"
+    },
+    "net.krao.nft.defs": {
+      "uri": "file://../../lexicons/net/krao/nft/defs.json",
+      "cid": "bafyreihwavho7e2uvq5zvgtb7rh46ztftkoaf274ugqr26zv2gmhqqloda"
+    },
+    "net.krao.nft.listCollections": {
+      "uri": "file://../../lexicons/net/krao/nft/listCollections.json",
+      "cid": "bafyreidsa5kbzjukwmfs6kwycs7pl2jt7kpiwsokrqljxp6d2lrvkhaqqa"
+    },
+    "net.krao.poll.defs": {
+      "uri": "file://../../lexicons/net/krao/poll/defs.json",
+      "cid": "bafyreieftfy3bf76iwg5ajmuji4v23y5jill4ri4okyokhkv3wzbvbtynu"
+    },
+    "net.krao.poll.getPolls": {
+      "uri": "file://../../lexicons/net/krao/poll/getPolls.json",
+      "cid": "bafyreia4o36jxpsbszswsq52cu7zlaimiz7aqgh4b3issfsm7u2xlla3ha"
+    },
+    "net.krao.poll.getResults": {
+      "uri": "file://../../lexicons/net/krao/poll/getResults.json",
+      "cid": "bafyreibey6s3gur7ya75v3jbmiifhoqhefontd5uv6bho6dlg2pezuwxjm"
+    },
+    "net.krao.poll.poll": {
+      "uri": "file://../../lexicons/net/krao/poll/poll.json",
+      "cid": "bafyreigjnbjry73jfxuino7ejj263ic3xgyw7knb5ii7fnapxpztrylvxi"
+    },
+    "net.krao.poll.vote": {
+      "uri": "file://../../lexicons/net/krao/poll/vote.json",
+      "cid": "bafyreiefwgktqh3ngd72taishh3ptkhznmktolux4agud3zebq7xdgtl3q"
+    },
+    "net.krao.safety.admin.addDomain": {
+      "uri": "file://../../lexicons/net/krao/safety/admin/addDomain.json",
+      "cid": "bafyreieh644vbmafqlgaraorzmta4jiduz52zcjlwd3vcvocodhb3snmzq"
+    },
+    "net.krao.safety.admin.listDomains": {
+      "uri": "file://../../lexicons/net/krao/safety/admin/listDomains.json",
+      "cid": "bafyreif7gxldbb7wdpyiffuybch6klv7ol2iblgw2lt2mie4pspvavxx6m"
+    },
+    "net.krao.safety.admin.removeDomain": {
+      "uri": "file://../../lexicons/net/krao/safety/admin/removeDomain.json",
+      "cid": "bafyreihb75qfx6i5ymc5u7b7afr7hbngnwroudetcotza4cro4bjgu5wfm"
+    },
+    "net.krao.safety.checkAddresses": {
+      "uri": "file://../../lexicons/net/krao/safety/checkAddresses.json",
+      "cid": "bafyreidefemv4qmb5rip3n5zndq3vf2yfthzkqqzz2sglnwhavxpqk6v5a"
+    },
+    "net.krao.safety.checkLinks": {
+      "uri": "file://../../lexicons/net/krao/safety/checkLinks.json",
+      "cid": "bafyreie67czefxtfskhqwh7j2qo4h7zrfgweakg45kmdcui2c5guws4ygi"
+    },
+    "net.krao.safety.defs": {
+      "uri": "file://../../lexicons/net/krao/safety/defs.json",
+      "cid": "bafyreifvovkqgbatkiofro2tujr2p2ksexwnuh6kvoqp7qekhayqpgxoq4"
+    },
+    "net.krao.token.admin.putToken": {
+      "uri": "file://../../lexicons/net/krao/token/admin/putToken.json",
+      "cid": "bafyreiaq6bhrflc4q4fec7kwd76u4xgmtlsish2ruxelkfgvaz7htfgolu"
+    },
+    "net.krao.token.admin.removeToken": {
+      "uri": "file://../../lexicons/net/krao/token/admin/removeToken.json",
+      "cid": "bafyreigchb6phu4sfl5isjvzmijehdt2ymv2l3gtndwyzyakfhxf5g7b7u"
+    },
+    "net.krao.token.admin.samplePrices": {
+      "uri": "file://../../lexicons/net/krao/token/admin/samplePrices.json",
+      "cid": "bafyreid2bnejfybx2dt4zmm7lfkhn5i2s46ukkkzr4mhrfoa56rs7cirly"
+    },
+    "net.krao.token.defs": {
+      "uri": "file://../../lexicons/net/krao/token/defs.json",
+      "cid": "bafyreidp2orw42epx6hhvsepkvn7z6b6u2v3hil2eowp2hbuowraxbrjxe"
+    },
+    "net.krao.token.getFeed": {
+      "uri": "file://../../lexicons/net/krao/token/getFeed.json",
+      "cid": "bafyreih3rdh2hebeqzr6pou7uae3nhslo6buoombxdipmbsjvzne2xray4"
+    },
+    "net.krao.token.getPriceHistory": {
+      "uri": "file://../../lexicons/net/krao/token/getPriceHistory.json",
+      "cid": "bafyreiaosfbd5xqn4h27nzc4qogcagljx7k72sli2nxk3icfzg5x5j4b7q"
+    },
+    "net.krao.token.getToken": {
+      "uri": "file://../../lexicons/net/krao/token/getToken.json",
+      "cid": "bafyreidkti22qio2jy52642jf6ad6tj7myvvnwyi57dutniugwixqi7ete"
+    },
+    "net.krao.token.listTokens": {
+      "uri": "file://../../lexicons/net/krao/token/listTokens.json",
+      "cid": "bafyreigxk7lkh2om44tocakle6uk3awnhru7rvfr3f5sprc2qlthydac5i"
+    },
+    "net.krao.wallet.defs": {
+      "uri": "file://../../lexicons/net/krao/wallet/defs.json",
+      "cid": "bafyreighs2ysq3ga25p6d6edamm7pmcozjecssd6px454hir24f5purbpu"
+    },
+    "net.krao.wallet.inspectSignature": {
+      "uri": "file://../../lexicons/net/krao/wallet/inspectSignature.json",
+      "cid": "bafyreiad4axk2es5dr4brltzj7zhp3y7hy6j7pdk6d7ljrtjps7swb3f34"
+    },
+    "net.krao.wallet.simulate": {
+      "uri": "file://../../lexicons/net/krao/wallet/simulate.json",
+      "cid": "bafyreie3pr4wciy34inerv33pv4jn2ayaroggyuly5cffuwqae45s7o6ru"
+    }
+  }
+}

@@ -1,4 +1,3 @@
-import { atUri } from '@atproto/lex'
 import {
   type LegacyBlobRef,
   type LexMap,
@@ -6,6 +5,7 @@ import {
   isLegacyBlobRef,
   parseCid,
 } from '@atproto/lex-data'
+import { atUri } from '@atproto/lex-schema'
 import {
   AuthRequiredError,
   InvalidRequestError,
@@ -18,7 +18,6 @@ import { dbLogger } from '../../../../logger.js'
 import {
   BadCommitSwapError,
   BadRecordSwapError,
-  InvalidRecordError,
   type PreparedCreate,
   type PreparedUpdate,
   prepareCreate,
@@ -117,17 +116,9 @@ export default function (server: Server, ctx: AppContext) {
             validate,
           }
 
-          let write: PreparedCreate | PreparedUpdate
-          try {
-            write = isUpdate
-              ? await prepareUpdate(writeInfo)
-              : await prepareCreate(writeInfo)
-          } catch (err) {
-            if (err instanceof InvalidRecordError) {
-              throw new InvalidRequestError(err.message)
-            }
-            throw err
-          }
+          const write: PreparedCreate | PreparedUpdate = isUpdate
+            ? await prepareUpdate(writeInfo)
+            : await prepareCreate(writeInfo)
 
           // no-op
           if (current && current.cid === write.cid.toString()) {

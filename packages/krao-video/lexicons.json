@@ -1,0 +1,65 @@
+{
+  "version": 2,
+  "resolvers": [
+    {
+      "type": "directory",
+      "path": "../../lexicons",
+      "include": ["com.atproto.*", "tools.ozone.*", "net.krao.*"]
+    },
+    { "type": "directory", "path": "../../lexicons-overrides" },
+    {
+      "type": "directory",
+      "path": "../api/lexicons",
+      "include": ["app.bsky.*", "chat.bsky.*"]
+    }
+  ],
+  "lexicons": [
+    "app.bsky.video.abortUpload",
+    "app.bsky.video.defs",
+    "app.bsky.video.finishUpload",
+    "app.bsky.video.getJobStatus",
+    "app.bsky.video.getUploadLimits",
+    "app.bsky.video.getUploadStatus",
+    "app.bsky.video.startUpload",
+    "app.bsky.video.uploadPart",
+    "com.atproto.repo.uploadBlob"
+  ],
+  "resolutions": {
+    "app.bsky.video.abortUpload": {
+      "uri": "file://../api/lexicons/app/bsky/video/abortUpload.json",
+      "cid": "bafyreibqfjxfg52ptozrogjenfnt3xhsopwvhbb5vytuqmlfgif35iviim"
+    },
+    "app.bsky.video.defs": {
+      "uri": "file://../api/lexicons/app/bsky/video/defs.json",
+      "cid": "bafyreidjysubxs4pb6mhwqnqatkn63yyb4gncfnuz2tp2nmehtfahqc4ky"
+    },
+    "app.bsky.video.finishUpload": {
+      "uri": "file://../api/lexicons/app/bsky/video/finishUpload.json",
+      "cid": "bafyreibkwi672vcmoj7g2srh4qw5mnjk4k5vk4yixa4n6awxjls7ku33fq"
+    },
+    "app.bsky.video.getJobStatus": {
+      "uri": "file://../api/lexicons/app/bsky/video/getJobStatus.json",
+      "cid": "bafyreifmopxtbej4m5woupzr7yhw3yqw33tq5yjjc3fapfnhvxghnxyk6y"
+    },
+    "app.bsky.video.getUploadLimits": {
+      "uri": "file://../api/lexicons/app/bsky/video/getUploadLimits.json",
+      "cid": "bafyreieita2jpagr3mj7xigas6yigzz4dlgebkv6k6uqwbcs3lgkm3txd4"
+    },
+    "app.bsky.video.getUploadStatus": {
+      "uri": "file://../api/lexicons/app/bsky/video/getUploadStatus.json",
+      "cid": "bafyreihjq62j34dvtjpfcfavj5wr5c2al6oanx6p6dbvx4yxq64piqx3c4"
+    },
+    "app.bsky.video.startUpload": {
+      "uri": "file://../api/lexicons/app/bsky/video/startUpload.json",
+      "cid": "bafyreihktde6er4nfntmplc73je45oi3rspux5vb2foqdbhzyh6l645zi4"
+    },
+    "app.bsky.video.uploadPart": {
+      "uri": "file://../api/lexicons/app/bsky/video/uploadPart.json",
+      "cid": "bafyreiea626jdt5kohj4vpwbusa2jhhbx34cpoiukirtrp6yv7hlcqcrae"
+    },
+    "com.atproto.repo.uploadBlob": {
+      "uri": "file://../../lexicons/com/atproto/repo/uploadBlob.json",
+      "cid": "bafyreiewhhnp2wiprruttkzd7fu52c5wxzkjislb3trn7whhn33aplxdoi"
+    }
+  }
+}

@@ -2,7 +2,8 @@ import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { getBlobCidString, lexParse } from '@atproto/lex'
+import { getBlobCidString } from '@atproto/lex-data'
+import { lexParse } from '@atproto/lex-json'
 import { JobStore } from './job-store.js'
 import {
   JobQueue,

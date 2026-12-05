@@ -1,7 +1,7 @@
 import type * as bsky from '@atproto/bsky'
 import type * as bsync from '@atproto/bsync'
 import type { ExportableKeypair, Keypair } from '@atproto/crypto'
-import type { DidString } from '@atproto/lex'
+import type { DidString } from '@atproto/lex-schema'
 import type * as ozone from '@atproto/ozone'
 import type * as pds from '@atproto/pds'
 
@@ -54,6 +54,14 @@ export type TestServerParams = {
   bsky: Partial<BskyConfig>
   ozone: Partial<OzoneConfig>
   introspect: Partial<IntrospectConfig>
+  extraPdses: number
+  /**
+   * Create a lexicon-authority account and point every PDS at it, so lexicon
+   * documents (permission sets, `space` declarations) resolve. Opt-in: it costs
+   * an account creation plus a record write per document, which most tests don't
+   * need. `TestNetwork` always does this.
+   */
+  lexiconAuthority: boolean
 }
 
 export type DidAndKey = {

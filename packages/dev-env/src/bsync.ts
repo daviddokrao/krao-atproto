@@ -1,19 +1,31 @@
 import * as bsync from '@atproto/bsync'
 import getPort from './get-port.js'
+import { SetupStack, disposableStack } from './setup-stack.js'
 import type { BsyncConfig } from './types.js'
 
-export class TestBsync {
+export class TestBsync implements AsyncDisposable {
+  readonly #disposable: AsyncDisposable
+
   constructor(
     public url: string,
     public port: number,
     public service: bsync.BsyncService,
-  ) {}
+    disposable?: AsyncDisposable,
+  ) {
+    this.#disposable =
+      disposable ??
+      disposableStack((stack) => {
+        stack.defer(() => service.destroy())
+      })
+  }
 
   static async create(cfg: BsyncConfig): Promise<TestBsync> {
+    await using stack = new SetupStack()
+
     const port = cfg.port || (await getPort())
     const url = `http://localhost:${port}`
 
-    const config = bsync.envToCfg({
+    const service = await bsync.BsyncService.fromEnv({
       port,
       apiKeys: cfg.apiKeys ?? ['api-key'],
       dbSchema: 'bsync',
@@ -22,12 +34,11 @@ export class TestBsync {
       dbPoolSize: cfg.dbPoolSize ?? 5,
       ...cfg,
     })
-
-    const service = await bsync.BsyncService.create(config)
+    stack.defer(() => service.destroy())
     await service.ctx.db.migrateToLatestOrThrow()
     await service.start()
 
-    return new TestBsync(url, port, service)
+    return new TestBsync(url, port, service, stack.move())
   }
 
   get ctx(): bsync.AppContext {
@@ -61,6 +72,10 @@ export class TestBsync {
   }
 
   async close() {
-    await this.service.destroy()
+    await this.#disposable[Symbol.asyncDispose]()
+  }
+
+  async [Symbol.asyncDispose]() {
+    await this.close()
   }
 }

@@ -33,13 +33,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           cache: pnpm
-          node-version-file: '.nvmrc'
-      - run: pnpm install --frozen-lockfile
+          node-version-file: package.json
+      - run: pnpm install --frozen-lockfile --ignore-scripts
         env:
           PUPPETEER_SKIP_DOWNLOAD: true
       # Changesets drive npm releases, which only happen upstream; the Krao
       # fork publishes nothing, so it does not require them.
-      - if: github.repository == 'bluesky-social/atproto'
+      - if: >
+          github.repository == 'bluesky-social/atproto' &&
+          github.head_ref != 'changeset-release/main'
         run: pnpm changeset status --since=origin/${{ github.base_ref }}
 
   build:
@@ -53,35 +55,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           cache: pnpm
-          node-version-file: '.nvmrc'
+          node-version-file: package.json
       - run: pnpm install --frozen-lockfile
         env:
           PUPPETEER_SKIP_DOWNLOAD: true
-
-      # lex-cli code generation can be a bottleneck. The "prebuild" script in
-      # the "api" and "ozone" packages only re-runs lex-cli when needed: if the
-      # generated output is missing, or if any lexicon JSON has a newer mtime
-      # than the generated files. We cache the generated output keyed on the
-      # content of the lexicon JSONs (plus the package.json files that define
-      # the codegen command), so unchanged lexicons restore from cache.
-      #
-      # However, on a cache hit we have to fix mtimes by hand.
-      # `actions/checkout` writes every checked-out file (including
-      # lexicons/**/*.json) with mtime = checkout time, while `actions/cache`
-      # restores files with their original archived mtime (older). Without
-      # intervention, every lexicon JSON looks "newer" than the restored
-      # generated files and the prebuild script would re-run lex-cli even though
-      # nothing has changed. Touching the restored files brings their mtime to
-      # "now", so the prebuild's `find -newer` check correctly reports no newer
-      # lexicons.
-      - uses: actions/cache@v6
-        id: lex-cli-cache
-        with:
-          path: |
-            packages/api/src/client
-          key: lex-cli-${{ hashFiles('lexicons/**/*.json', 'packages/api/package.json', 'packages/ozone/package.json') }}
-      - if: steps.lex-cli-cache.outputs.cache-hit == 'true'
-        run: find packages/api/src/client -exec touch {} +
 
       - run: pnpm build
 
@@ -101,34 +78,58 @@ jobs:
             packages/api/src/client
             packages/api/src/moderation/const/labels.ts
 
-  test:
-    name: Test
+  # Tests that don't need dev-infra (every vitest project but the "integration"
+  # ones). They run once here, instead of in every shard of the "test" matrix
+  # below.
+  test-unit:
+    name: Test (unit)
     needs: build
-    runs-on: ubuntu-22.04
-    # Puppeteer does not work in recent Ubuntu versions without a workaround due
-    # to sandboxing issues. Using "ubuntu-latest" results in the following
-    # error:
-    #
-    # No usable sandbox! If you are running on Ubuntu 23.10+ or another Linux
-    # distro that has disabled unprivileged user namespaces with AppArmor, see
-    # https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md.
-    # Otherwise see
-    # https://chromium.googlesource.com/chromium/src/+/main/docs/linux/suid_sandbox_development.md
-    # for more information on developing with the (older) SUID sandbox. If you
-    # want to live dangerously and need an immediate workaround, you can try
-    # using --no-sandbox.
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           cache: pnpm
-          node-version: '22.x'
-      - run: echo "CURRENT_MONTH=$(date +'%Y-%m')" >> $GITHUB_ENV
+          # @NOTE The floor of `devEngines.runtime.version` in package.json:
+          # tests rely on Node 24's AsyncDisposableStack.
+          node-version: '^24.22.1'
+      - run: pnpm install --frozen-lockfile
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-artifacts
+          path: packages
+      - run: pnpm test:unit
+
+  # The service packages' integration tests, which need dev-infra (postgres &
+  # redis, started by their vitest global setup).
+  test:
+    name: Test
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+    steps:
+      # Ubuntu 23.10+ restricts unprivileged user namespaces with AppArmor,
+      # which makes Puppeteer's Chrome fail with "No usable sandbox!". Lift the
+      # restriction on this throwaway runner rather than run Chrome without its
+      # sandbox:
+      # https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md
+      - name: Allow Chrome sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          # @NOTE The floor of `devEngines.runtime.version` in package.json:
+          # tests rely on Node 24's AsyncDisposableStack.
+          node-version: '^24.22.1'
+      - run: echo "CURRENT_MONTH=$(date +'%Y-%m')" >> "$GITHUB_ENV"
       - uses: actions/cache@v6
         name: Cache Puppeteer browser binaries
         with:
@@ -139,7 +140,19 @@ jobs:
         with:
           name: build-artifacts
           path: packages
-      - run: pnpm test:withFlags --maxWorkers=1 --shard=${{ matrix.shard }} --passWithNoTests
+      # @NOTE A single vitest process runs every integration project, so the
+      # shard's files share the workers (one per vCPU, minus one for postgres
+      # & redis).
+      - run: pnpm test:integration --maxWorkers=3 --shard=${{ matrix.shard }}
+        env:
+          VITEST_DURATIONS: vitest-durations.json
+      # Per-file durations, for scripts/update-test-durations.mjs
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: vitest-durations-${{ strategy.job-index }}
+          retention-days: 14
+          path: vitest-durations.json
 
   verify:
     name: Verify
@@ -151,7 +164,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           cache: pnpm
-          node-version-file: '.nvmrc'
+          node-version-file: package.json
       - run: pnpm install --frozen-lockfile
         env:
           PUPPETEER_SKIP_DOWNLOAD: true

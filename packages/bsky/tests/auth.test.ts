@@ -1,34 +1,20 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { type AtpAgent, ids } from '@atproto/api'
+import { describe, expect } from 'vitest'
+import { ids } from '@atproto/api'
 import { type Keypair, Secp256k1Keypair } from '@atproto/crypto'
-import { type SeedClient, TestNetwork, usersSeed } from '@atproto/dev-env'
 import { createServiceJwt } from '@atproto/xrpc-server'
+import { usersTest } from './_fixtures.js'
+
+const it = usersTest
 
 describe('auth', () => {
-  let network: TestNetwork
-  let agent: AtpAgent
-  let sc: SeedClient
-
-  // account dids, for convenience
-  let alice: string
-  let bob: string
-
-  beforeAll(async () => {
-    network = await TestNetwork.create({
-      dbPostgresSchema: 'bsky_auth',
-    })
-    agent = network.bsky.getAgent()
-    sc = network.getSeedClient()
-    await usersSeed(sc)
-    alice = sc.dids.alice
-    bob = sc.dids.bob
-  })
-
-  beforeEach(async () => network.processAll())
-  afterAll(async () => network?.close())
+  it.beforeEach(({ network }) => network.processAll())
 
   // @TODO invalidations do not originate from appview frontends: requires identity event on the repo stream.
-  it.skip('handles signing key change for service auth.', async () => {
+  it.skip('handles signing key change for service auth.', async ({
+    network,
+    sc,
+  }) => {
+    const agent = network.bsky.getAgent()
     const issuer = sc.dids.alice
     const attemptWithKey = async (keypair: Keypair) => {
       const jwt = await createServiceJwt({
@@ -68,7 +54,92 @@ describe('auth', () => {
     )
   })
 
-  it('throws if the user key is incorrect', async () => {
+  it('uses the DID as the caller of a did#atproto_labeler service JWT', async ({
+    network,
+    sc,
+  }) => {
+    const agent = network.bsky.getAgent()
+    const labeler = network.bsky.ctx.cfg.modServiceDid
+    await sc.follow(sc.dids.bob, labeler)
+    await network.processAll()
+
+    const jwt = await createServiceJwt({
+      iss: `${labeler}#atproto_labeler`,
+      aud: network.bsky.ctx.cfg.serverDid,
+      lxm: ids.AppBskyNotificationGetUnreadCount,
+      keypair: network.ozone.ctx.signingKey,
+    })
+    const { data } = await agent.api.app.bsky.notification.getUnreadCount(
+      {},
+      { headers: { authorization: `Bearer ${jwt}` } },
+    )
+    expect(data.count).toBe(1)
+  })
+
+  it('rejects a did#atproto_labeler service JWT without lxm', async ({
+    network,
+  }) => {
+    const agent = network.bsky.getAgent()
+    const labeler = network.bsky.ctx.cfg.modServiceDid
+    const jwt = await createServiceJwt({
+      iss: `${labeler}#atproto_labeler`,
+      aud: network.bsky.ctx.cfg.serverDid,
+      lxm: null,
+      keypair: network.ozone.ctx.signingKey,
+    })
+    await expect(
+      agent.api.app.bsky.notification.getUnreadCount(
+        {},
+        { headers: { authorization: `Bearer ${jwt}` } },
+      ),
+    ).rejects.toThrow('missing jwt lexicon method ("lxm")')
+  })
+
+  it('uses the DID as the caller of a did#atproto service JWT', async ({
+    network,
+    sc,
+  }) => {
+    const agent = network.bsky.getAgent()
+    const { alice, bob } = sc.dids
+    await sc.follow(sc.dids.alice, sc.dids.bob)
+    await network.processAll()
+
+    const jwt = await createServiceJwt({
+      iss: `${alice}#atproto`,
+      aud: network.bsky.ctx.cfg.serverDid,
+      lxm: ids.AppBskyActorGetProfile,
+      keypair: await network.pds.ctx.actorStore.keypair(alice),
+    })
+    const { data } = await agent.api.app.bsky.actor.getProfile(
+      { actor: bob },
+      { headers: { authorization: `Bearer ${jwt}` } },
+    )
+    expect(data.viewer?.following).toBeDefined()
+  })
+
+  it('rejects a service JWT with an unsupported service id', async ({
+    network,
+    sc,
+  }) => {
+    const agent = network.bsky.getAgent()
+    const { alice, bob } = sc.dids
+    const jwt = await createServiceJwt({
+      iss: `${alice}#atproto_other`,
+      aud: network.bsky.ctx.cfg.serverDid,
+      lxm: ids.AppBskyActorGetProfile,
+      keypair: await network.pds.ctx.actorStore.keypair(alice),
+    })
+    await expect(
+      agent.api.app.bsky.actor.getProfile(
+        { actor: bob },
+        { headers: { authorization: `Bearer ${jwt}` } },
+      ),
+    ).rejects.toThrow('unsupported jwt iss service id: #atproto_other')
+  })
+
+  it('throws if the user key is incorrect', async ({ network, sc }) => {
+    const agent = network.bsky.getAgent()
+    const { alice, bob } = sc.dids
     const bobKeypair = await network.pds.ctx.actorStore.keypair(bob)
 
     const jwt = await createServiceJwt({
