@@ -66,6 +66,37 @@ describe('PLC mirror', () => {
       for (const path of ['', '/data', '/log', '/log/last']) {
         const mine = await get(mirrorUrl, `/${did}${path}`)
         expect(mine.status).toBe(200)
+        if (path === '') {
+          // As plc.directory renders it, keys as Multikeys (the stock PLC
+          // server renders the older per-curve formats)
+          const data = (await get(sourceUrl, `/${did}/data`)).body
+          expect(mine.body).toEqual({
+            '@context': [
+              'https://www.w3.org/ns/did/v1',
+              'https://w3id.org/security/multikey/v1',
+            ],
+            id: did,
+            alsoKnownAs: data.alsoKnownAs,
+            verificationMethod: [
+              {
+                id: '#atproto',
+                type: 'Multikey',
+                controller: did,
+                publicKeyMultibase: data.verificationMethods.atproto.slice(
+                  'did:key:'.length,
+                ),
+              },
+            ],
+            service: Object.entries(data.services).map(
+              ([id, service]: [string, any]) => ({
+                id: `#${id}`,
+                type: service.type,
+                serviceEndpoint: service.endpoint,
+              }),
+            ),
+          })
+          continue
+        }
         expect(mine.body).toEqual((await get(sourceUrl, `/${did}${path}`)).body)
       }
       const audit = await get(mirrorUrl, `/${did}/log/audit`)

@@ -2,7 +2,6 @@ import {
   type CompatibleOpOrTombstone,
   type DocumentData,
   def,
-  formatDidDoc,
   normalizeOp,
   validateOperationLog,
 } from '@did-plc/lib'
@@ -427,5 +426,33 @@ export class PlcMirror {
     this.stopped = true
     clearTimeout(this.timer)
     await this.queue
+  }
+}
+
+/**
+ * The DID document as plc.directory renders it: keys as Multikeys. (The
+ * formatDidDoc of @did-plc/lib renders the older per-curve formats.)
+ */
+function formatDidDoc(data: DocumentData) {
+  return {
+    '@context': [
+      'https://www.w3.org/ns/did/v1',
+      'https://w3id.org/security/multikey/v1',
+    ],
+    id: data.did,
+    alsoKnownAs: data.alsoKnownAs,
+    verificationMethod: Object.entries(data.verificationMethods).map(
+      ([id, didKey]) => ({
+        id: `#${id}`,
+        type: 'Multikey',
+        controller: data.did,
+        publicKeyMultibase: didKey.slice('did:key:'.length),
+      }),
+    ),
+    service: Object.entries(data.services).map(([id, service]) => ({
+      id: `#${id}`,
+      type: service.type,
+      serviceEndpoint: service.endpoint,
+    })),
   }
 }
