@@ -3,13 +3,16 @@
   "include": ["./src"],
   "exclude": ["./src/**/*.test.ts"],
   "references": [
-    { "path": "../krao-brand/tsconfig.build.json" },
     { "path": "../identity/tsconfig.build.json" },
+    { "path": "../krao-brand/tsconfig.build.json" },
+    { "path": "../krao-wallet/tsconfig.build.json" },
+    { "path": "../lex/lex-data/tsconfig.build.json" },
+    { "path": "../lex/lex-json/tsconfig.build.json" },
+    { "path": "../lex/lex-schema/tsconfig.build.json" },
     { "path": "../lex/lex/tsconfig.build.json" },
     { "path": "../sync/tsconfig.build.json" },
     { "path": "../syntax/tsconfig.build.json" },
     { "path": "../xrpc-server/tsconfig.build.json" },
-    { "path": "../krao-wallet/tsconfig.build.json" },
   ],
   "compilerOptions": {
     "rootDir": "./src",

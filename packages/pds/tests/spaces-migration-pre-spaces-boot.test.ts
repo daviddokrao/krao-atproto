@@ -21,6 +21,14 @@ const ACCOUNT_SPACES_TABLES = [
   'revoked_space_credential',
 ]
 
+// Krao: tables added by the account DB's '011' to '015' migrations, which run
+// after the spaces ones (the pre-spaces release never had them)
+const ACCOUNT_KRAO_TABLES = [
+  'wallet_challenge',
+  'krao_referral_outbox',
+  'krao_takedown_outbox',
+]
+
 // Tables added by the actor store's '002' migration
 const STORE_SPACES_TABLES = [
   'space',
@@ -132,11 +140,12 @@ describe('booting on a pre-spaces data directory', () => {
       for (const table of ACCOUNT_SPACES_TABLES) {
         db.exec(`drop table "${table}"`)
       }
+      for (const table of ACCOUNT_KRAO_TABLES) {
+        db.exec(`drop table "${table}"`)
+      }
       db.exec('drop index "actor_kem_key_state_unknown_idx"')
       db.exec('alter table "actor" drop column "kemKeyState"')
-      db.prepare(
-        "delete from kysely_migration where name in ('009', '010')",
-      ).run()
+      db.prepare("delete from kysely_migration where name >= '009'").run()
     })
     expect(migrations(accountDbLoc).at(-1)).toBe('008')
     // Actor stores: migrated through '001' only, and no KEM key

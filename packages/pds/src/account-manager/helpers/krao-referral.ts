@@ -1,4 +1,4 @@
-import { currentDatetimeString } from '@atproto/lex'
+import { currentDatetimeString } from '@atproto/lex-schema'
 import { InvalidRequestError } from '@atproto/xrpc-server'
 import type { KraoRewardsConfig } from '../../config/config.js'
 import { pdsLogger } from '../../logger.js'

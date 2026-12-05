@@ -3,13 +3,13 @@
 # instead of eight, and every service always runs the same commit.
 #
 #   docker build -f services/krao/Dockerfile -t krao-backend .
-FROM node:24.18-bookworm-slim AS build
+FROM node:24.22.2-bookworm-slim AS build
 
 # Native modules (better-sqlite3, sharp) fall back to building from source
 RUN apt-get update \
   && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
   && rm -rf /var/lib/apt/lists/*
-RUN npm install -g pnpm@11.11.0
+RUN npm install -g pnpm@12.16.1
 
 WORKDIR /app
 COPY . .
@@ -35,7 +35,7 @@ FROM build AS prune
 RUN pnpm install --prod --shamefully-hoist --frozen-lockfile --prefer-offline \
   --config.confirmModulesPurge=false
 
-FROM node:24.18-bookworm-slim
+FROM node:24.22.2-bookworm-slim
 
 # ffmpeg for krao-video; dumb-init forwards signals and reaps zombies;
 # postgresql-client (15, like the postgres image) for backup.mjs

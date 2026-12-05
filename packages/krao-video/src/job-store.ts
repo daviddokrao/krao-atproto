@@ -1,5 +1,6 @@
 import SqliteDB from 'better-sqlite3'
-import { type LexValue, lexParse, lexStringify } from '@atproto/lex'
+import type { LexValue } from '@atproto/lex-data'
+import { lexParse, lexStringify } from '@atproto/lex-json'
 import type { JobStatus } from './jobs.js'
 
 /** A job as kept on disk, enough to run it again after a restart */
