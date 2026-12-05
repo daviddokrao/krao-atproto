@@ -100,6 +100,25 @@ check(
   uris(v2).includes(phrase) && uris(v2).includes(apart),
   v2.data.message ?? JSON.stringify(uris(v2)),
 )
+// The app's /hashtag/<tag> screen sends only the hashtags filter
+// (a word without `stamp` in it, so the paging check below is not affected)
+const tagWord = `tag${[...stamp].reverse().join('')}`
+const tagged = await post(`Chủ đề hôm nay #${tagWord}`)
+const byTag = await waitFor(async () => {
+  const res = await xrpc(APPVIEW, 'app.bsky.feed.searchPostsV2', {
+    query: { query: '', hashtags: [tagWord], sort: 'top', allTime: true },
+  })
+  return uris(res).includes(tagged) ? res : null
+})
+check(
+  'searchPostsV2 with only a hashtags filter finds the tagged post',
+  !!byTag,
+)
+check(
+  'and leaves out posts without the hashtag',
+  !!byTag && uris(byTag).length === 1,
+  JSON.stringify(uris(byTag)),
+)
 const recent = await searchPosts('tien ao', { limit: 25 })
 check(
   'a plain "tien ao" search has the new post on its first page',
