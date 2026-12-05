@@ -133,7 +133,6 @@ const run = async () => {
       videoThumbnailUrlPattern: `${VIDEO_URL}/watch/%s/%s/thumbnail.jpg`,
       // Suggestions, suggested feeds and trending topics come from the indexer
       suggestionsUrl: `http://localhost:${KRAO_INDEXER_PORT}`,
-      topicsUrl: `http://localhost:${KRAO_INDEXER_PORT}`,
       irisUrl: `http://localhost:${KRAO_INDEXER_PORT}`,
       // Push notifications through Krao's push service (logged, not sent)
       courierUrl: KRAO_PUSH.url,
@@ -146,7 +145,6 @@ const run = async () => {
       chatUrl: 'http://localhost:2590', // must run separate chat service
       // The Krao chat service's DID, fixed by its key (created below)
       chatDid: 'did:plc:gpiadqebr3yazrys6dw4gvfi',
-      dbMaterializedViewRefreshIntervalMs: 30_000,
     },
     introspect: { port: 2581 },
   })

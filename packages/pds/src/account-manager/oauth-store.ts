@@ -1,12 +1,10 @@
 import assert from 'node:assert'
-import { type Client, createOp as createPlcOp } from '@did-plc/lib'
+import { type Client, createOp } from '@did-plc/lib'
 import type { Selectable } from 'kysely'
-import { type Keypair, Secp256k1Keypair } from '@atproto/crypto'
-import {
-  type DidString,
-  type HandleString,
-  getBlobCidString,
-} from '@atproto/lex'
+import { DAY } from '@atproto/common'
+import { type Keypair, P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
+import { getBlobCidString } from '@atproto/lex-data'
+import type { DidString, HandleString } from '@atproto/lex-schema'
 import {
   HandleUnavailableError,
   InvalidCredentialsError,
@@ -16,6 +14,7 @@ import {
 import type {
   Account,
   AccountStore,
+  AtIdentifierString,
   AuthenticateAccountData,
   AuthorizedClientData,
   AuthorizedClients,
@@ -30,6 +29,7 @@ import type {
   DeviceStore,
   Did,
   DisableEmailAuthFactorInput,
+  EmailString,
   EnableEmailAuthFactorInput,
   FoundRequestResult,
   HandleUnavailableReason,
@@ -43,7 +43,7 @@ import type {
   RequestStore,
   ResetPasswordConfirmInput,
   ResetPasswordRequestInput,
-  SignUpData,
+  SignUpInput,
   TokenData,
   TokenId,
   TokenInfo,
@@ -56,6 +56,7 @@ import type {
   VerifyEmailConfirmInput,
   VerifyEmailRequestInput,
 } from '@atproto/oauth-provider/store'
+import { isAtIdentifierString } from '@atproto/oauth-provider/store'
 import {
   AuthRequiredError as XrpcAuthRequiredError,
   InvalidRequestError as XrpcInvalidRequestError,
@@ -148,7 +149,7 @@ export class OAuthStore
     handle,
     email,
     password,
-  }: SignUpData): Promise<Account> {
+  }: SignUpInput): Promise<Account> {
     // @TODO Send an account creation confirmation email (+verification link) to the user (in their locale)
     // @NOTE Password strength & length already enforced by the OAuthProvider
 
@@ -163,6 +164,8 @@ export class OAuthStore
 
     const signingKey = await Secp256k1Keypair.create({ exportable: true })
     const signingKeyDid = signingKey.did()
+    const kemKey = await P256Keypair.create({ exportable: true })
+    const kemKeyDid = kemKey.did()
 
     const canTombstone =
       // @NOTE IMPORTANT We don't support "bring your own DID" here (yet?). If
@@ -170,8 +173,9 @@ export class OAuthStore
       // the user's did don't get tombstoned.
       true
 
-    const plc = await createPlcOp({
+    const plc = await createOp({
       signingKey: signingKeyDid,
+      kemKey: kemKeyDid,
       rotationKeys: this.recoveryDidKey
         ? [this.recoveryDidKey, this.plcRotationKey.did()]
         : [this.plcRotationKey.did()],
@@ -183,7 +187,7 @@ export class OAuthStore
     const did = plc.did as DidString
 
     try {
-      await this.actorStore.create(did, signingKey)
+      await this.actorStore.create(did, signingKey, kemKey)
 
       try {
         const commit = await this.actorStore.transact(did, (actorTxn) => {
@@ -201,6 +205,8 @@ export class OAuthStore
             inviteCode,
             repoCid: commit.cid,
             repoRev: commit.rev,
+            // The genesis op names the KEM key
+            kemPublished: true,
           })
 
           try {
@@ -208,13 +214,16 @@ export class OAuthStore
 
             try {
               await this.actorStore
-                .clearReservedKeypair(signingKeyDid, did)
+                .clearReservedKeys(did, {
+                  signingKey: signingKeyDid,
+                  kemKey: kemKeyDid,
+                })
                 .catch((err) => {
                   // @NOTE This is a cleanup operation so we won't fail the
                   // whole flow if it fails, but we log it just in case
                   dbLogger.error(
-                    { did, signingKeyDid, err },
-                    'Failed to clear reserved keypair',
+                    { did, signingKeyDid, kemKeyDid, err },
+                    'Failed to clear reserved keys',
                   )
                 })
 
@@ -251,9 +260,10 @@ export class OAuthStore
 
   async authenticateAccount({
     locale,
-    username: identifier,
+    identifier,
     password,
     emailOtp,
+    deviceAccounts,
   }: AuthenticateAccountData): Promise<Account> {
     // @TODO (?) Send an email to the user to notify them of the login attempt
     try {
@@ -263,6 +273,19 @@ export class OAuthStore
           password,
           authFactorToken: emailOtp,
           locale,
+          // Allow users that last signed in on the same device within 30 days
+          // to skip OTP.
+
+          // @NOTE that oauth-provider will require a fresh sign-in (password)
+          // after one week. This allows to improve UX by reducing the frequency
+          // of OTP prompts for trusted devices.
+
+          // @NOTE this is based on Google Workspace approach that requires a
+          // fresh sign-in (password) every week, but does not require OTP when
+          // it does.
+          allowOtpBypassFor: deviceAccounts
+            .filter((da) => Date.now() - da.updatedAt.getTime() < 30 * DAY)
+            .map((da) => da.account.did),
         })
 
       if (isSoftDeleted) {
@@ -281,7 +304,7 @@ export class OAuthStore
         // Surfacing the matched `did` as the `sub` lets the oauth-provider's
         // `onSignInFailed` hook distinguish "identifier known, credentials wrong"
         // from "identifier unknown".
-        throw new InvalidCredentialsError(err.message, err.did, err)
+        throw new InvalidCredentialsError(err.did, err)
       }
       // @NOTE The credentials were valid here — the account simply owes a
       // second factor, and `login()` has already sent the code. This is the
@@ -294,7 +317,7 @@ export class OAuthStore
         )
       }
       if (err instanceof XrpcAuthRequiredError) {
-        throw new InvalidCredentialsError(err.message, undefined, err)
+        throw new InvalidCredentialsError(null, err)
       }
       throw err
     }
@@ -308,21 +331,21 @@ export class OAuthStore
     await authorizedClientHelper.upsert(this.db, did, clientId, data)
   }
 
-  async getAccount(did: Did): Promise<{
+  async getAccount(handleOrDid: AtIdentifierString): Promise<null | {
     account: Account
     authorizedClients: AuthorizedClients
   }> {
-    const accountRow = await this.accountManager.getAccount(did, {
+    const accountRow = await this.accountManager.getAccount(handleOrDid, {
       includeDeactivated: true,
       includeTakenDown: false,
     })
 
-    assert(accountRow, 'Account not found')
+    if (!accountRow) return null
 
     const account = await this.buildAccount(accountRow)
     const authorizedClients = await authorizedClientHelper.getAuthorizedClients(
       this.db,
-      did,
+      account.did,
     )
 
     return { account, authorizedClients }
@@ -397,13 +420,21 @@ export class OAuthStore
   }
 
   async resetPasswordRequest({
-    email,
+    identifier,
     locale,
   }: ResetPasswordRequestInput): Promise<Account | null> {
-    const account = await this.accountManager.getAccountByEmail(email, {
-      includeDeactivated: true,
-      includeTakenDown: false,
-    })
+    const isEmailIdentifier = identifier.includes('@')
+    const account = isEmailIdentifier
+      ? await this.accountManager.getAccountByEmail(identifier, {
+          includeDeactivated: true,
+          includeTakenDown: false,
+        })
+      : isAtIdentifierString(identifier)
+        ? await this.accountManager.getAccount(identifier, {
+            includeDeactivated: true,
+            includeTakenDown: false,
+          })
+        : null
 
     if (!account?.email || !account?.handle) return null
 
@@ -834,7 +865,7 @@ export class OAuthStore
       password,
     )
     if (!validPass) {
-      throw new InvalidCredentialsError('Invalid did or password', did)
+      throw new InvalidCredentialsError(did)
     }
 
     await this.accountManager.assertValidEmailToken(
@@ -869,7 +900,7 @@ export class OAuthStore
     const account: Account = {
       did: row.did,
       pds: this.serviceDid,
-      email: row.email || undefined,
+      email: row.email ? (row.email as EmailString) : undefined,
       emailVerified: row.email ? row.emailConfirmedAt != null : undefined,
       emailAuthFactor: row.email ? row.emailAuthFactorAt != null : undefined,
       handle: row.handle || undefined,

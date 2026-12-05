@@ -8,7 +8,7 @@ import {
   createDecoders,
 } from '@atproto/common'
 import { type AtprotoDid, isAtprotoDid } from '@atproto/did'
-import type { Cid } from '@atproto/lex'
+import type { Cid } from '@atproto/lex-data'
 import {
   ACCEPT_ENCODING_COMPRESSED,
   ACCEPT_ENCODING_UNCOMPRESSED,
@@ -19,7 +19,6 @@ import type { ServerConfig } from '../config.js'
 import type { AppContext } from '../context.js'
 import {
   Code,
-  type DataPlaneClient,
   getServiceEndpoint,
   isDataplaneError,
   unpackIdentityServices,
@@ -34,6 +33,9 @@ import {
 import { BSKY_USER_AGENT } from './util.js'
 
 export function createMiddleware(ctx: AppContext): Middleware {
+  // @TODO this should be from configuration
+  const maxSize = 100 * 1024 * 1024 // 100 MB
+
   return async (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
     if (!req.url?.startsWith('/blob/')) return next()
@@ -59,7 +61,7 @@ export function createMiddleware(ctx: AppContext): Middleware {
 
       await streamBlob(ctx, streamOptions, (upstream, { cid, did, url }) => {
         const encoding = upstream.headers['content-encoding']
-        const verifier = createCidVerifier(cid, encoding)
+        const verifier = createCidVerifier(cid, encoding, maxSize)
 
         const logError = (err: unknown) => {
           log.warn(
@@ -172,8 +174,11 @@ export async function streamBlob(
   options: StreamBlobOptions,
   factory: StreamBlobFactory,
 ) {
-  const { did, cid } = parseBlobParams(options)
-  const url = await getBlobUrl(ctx.dataplane, did, cid)
+  const source = await resolveBlobSource(ctx, options.did, options.cid)
+  const { did, cid } = source
+  const url = new URL(`/xrpc/com.atproto.sync.getBlob`, source.origin)
+  url.searchParams.set('did', did)
+  url.searchParams.set('cid', cid.toString())
 
   const headers = getBlobHeaders(ctx.cfg, url)
 
@@ -244,26 +249,33 @@ function parseBlobParams(params: { cid: string; did: string }) {
   return { cid: cidObj, did }
 }
 
-async function getBlobUrl(
-  dataplane: DataPlaneClient,
-  did: string,
-  cid: Cid,
-): Promise<URL> {
-  const pds = await getBlobPds(dataplane, did, cid)
-
-  const url = new URL(`/xrpc/com.atproto.sync.getBlob`, pds)
-  url.searchParams.set('did', did)
-  url.searchParams.set('cid', cid.toString())
-
-  return url
+type BlobSourceResolution = {
+  did: AtprotoDid
+  cid: Cid
+  origin: string
 }
 
-async function getBlobPds(
-  dataplane: DataPlaneClient,
-  did: string,
-  cid: Cid,
-): Promise<string> {
-  const [identity, { takenDown }] = await Promise.all([
+export type ResolveBlobSourceOptions = {
+  /**
+   * Also refuse the blobs of an account its PDS has taken down or deactivated
+   * (the appview's `upstreamStatus`), or that no longer exists. The blob route leaves this off: it asks the
+   * PDS for the blob, and the PDS refuses such an account itself. A caller that reads
+   * the blob without asking the PDS (`/blob-source`, whose callers may read it
+   * from the PDS's object storage) has no other check, so it sets this.
+   */
+  checkActor?: boolean
+}
+
+/** Resolve blob policy and its PDS without accessing the blob itself. */
+export async function resolveBlobSource(
+  ctx: AppContext,
+  didParam: string,
+  cidParam: string,
+  options: ResolveBlobSourceOptions = {},
+): Promise<BlobSourceResolution> {
+  const { did, cid } = parseBlobParams({ did: didParam, cid: cidParam })
+  const { dataplane } = ctx
+  const [identity, { takenDown }, actors] = await Promise.all([
     dataplane.getIdentityByDid({ did }).catch((err) => {
       if (isDataplaneError(err, Code.NotFound)) {
         return undefined
@@ -271,10 +283,37 @@ async function getBlobPds(
       throw err
     }),
     dataplane.getBlobTakedown({ did, cid: cid.toString() }),
+    options.checkActor ? dataplane.getActors({ dids: [did] }) : undefined,
   ])
 
   if (takenDown) {
     throw createError(404, 'Blob not found')
+  }
+
+  if (actors) {
+    // What `getBlob` refuses on is the PDS's own account state: the `#account`
+    // status the appview keeps as `upstreamStatus` (takendown or deactivated),
+    // and a repo the PDS no longer has. The appview removes a deleted account's
+    // actor row, so `exists` stands in for that last one: the PDS deletes the
+    // account's blobs on deletion, but best-effort, so an object can outlive it.
+    // It also refuses an account the appview has not indexed yet, which `/blob`
+    // would serve; the appview emits no blob URLs for such an account, so that
+    // costs nothing in practice, and the safe side is the right one to err on.
+    // The appview's own takedown (`takenDown`) and its tombstone are not the
+    // PDS's state, and `/blob` serves the blob whatever they say, so they are
+    // not tested here. An answer with no entry means the state is unknown, not
+    // that it is fine: that is an error, and a caller that gets one goes
+    // through `/blob`.
+    const actor = actors.actors[0]
+    if (!actor) {
+      throw createError(502, 'Upstream Error')
+    }
+    if (
+      !actor.exists ||
+      (actor.upstreamStatus && actor.upstreamStatus !== 'active')
+    ) {
+      throw createError(404, 'Blob not found')
+    }
   }
 
   const services = identity && unpackIdentityServices(identity.services)
@@ -289,7 +328,7 @@ async function getBlobPds(
     throw createError(404, 'Origin not found')
   }
 
-  return pds
+  return { did, cid, origin: new URL(pds).origin }
 }
 
 function getBlobHeaders(
@@ -324,7 +363,11 @@ function getBlobHeaders(
  * If you need the un-compressed data, you should use a decompress + verify
  * pipeline instead.
  */
-function createCidVerifier(cid: Cid, encoding?: string | string[]): Duplex {
+function createCidVerifier(
+  cid: Cid,
+  encoding?: string | string[],
+  maxSize?: number,
+): Duplex {
   // If the upstream content is compressed, we do not want to return a
   // de-compressed stream here. Indeed, the "compression" middleware will
   // compress the response before it is sent downstream, if it is not already
@@ -339,12 +382,11 @@ function createCidVerifier(cid: Cid, encoding?: string | string[]): Duplex {
   // will be used to decompress & verify the CID (discarding de-compressed
   // data).
 
-  const decoders = createDecoders(encoding)
+  const decoders = createDecoders(encoding, {
+    maxSize,
+    maxSizeError: () => createError(400, 'Blob too large'),
+  })
   const verifier = new VerifyCidTransform(cid)
-
-  // Optimization: If the content is not compressed, we don't need to "tee" the
-  // stream, we can use the verifier as simple passthrough.
-  if (!decoders.length) return verifier
 
   const pipelineController = new AbortController()
   const pipelineStreams: Duplex[] = [...decoders, verifier]
@@ -369,7 +411,7 @@ function createCidVerifier(cid: Cid, encoding?: string | string[]): Duplex {
     },
   )
 
-  // We don't care about the un-compressed data, we only use the verifier to
+  // We don't care about the (un-compressed) data, we only use the verifier to
   // detect any error through the pipelinePromise. We still need to pass the
   // verifier into flowing mode to ensure that the pipelinePromise resolves.
   verifier.resume()

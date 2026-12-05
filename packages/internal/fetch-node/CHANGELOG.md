@@ -1,5 +1,73 @@
 # @atproto-labs/fetch-node
 
+## 0.6.0
+
+### Minor Changes
+
+- [#6060](https://github.com/bluesky-social/atproto/pull/6060) [`a058087`](https://github.com/bluesky-social/atproto/commit/a0580878772aff01cc24b7ec907f0b221db5ac1c) Thanks [@matthieusieben](https://github.com/matthieusieben)! - Resolve hostnames with a `dns.Resolver` by default, instead of `dns.lookup`. `dns.lookup` runs on libuv's threadpool and cannot be cancelled, so a few hosts whose nameservers don't answer could stall every other DNS lookup, file read or hash in the process. The new `createResolverLookup()` lookup does not use the threadpool and gives up after a 2-second timeout per query (2 tries). It does not read `/etc/hosts` or apply search domains.
+  
+  `createSafeFetch()` (formerly `safeFetchWrap()`) and `createUnicastFetch()` (formerly `unicastFetchWrap()`) now use this lookup unless you pass a `lookup` option. To keep using the system resolver, pass `lookup: createLimitedLookup()`, which runs one `dns.lookup` call at a time so that it cannot take every threadpool thread, or `lookup: dns.lookup`. When private IPs are allowed (`allowPrivateIps: true`, the default when `ssrfProtection` is `false`), `createSafeFetch()` still defaults to `dns.lookup`, so local services named in `/etc/hosts` stay reachable.
+  
+  Rename `safeFetchWrap` to `createSafeFetch`, `unicastFetchWrap` to `createUnicastFetch`, `safeDispatchFetchWrap` to `createDispatcherFetch` and `unicastLookupWrap` to `createUnicastLookup`, and their `*WrapOptions` types to `SafeFetchOptions`, `UnicastFetchOptions` and `DispatcherFetchOptions`. The previous names remain available as deprecated aliases. `createUnicastLookup()` takes the lookup to check as an option (`createUnicastLookup({ lookup })`, where `unicastLookupWrap(lookup)` took it as an argument), and checks the results of `createResolverLookup()` when no lookup is given.
+  
+  `createUnicastLookup()` (formerly `unicastLookupWrap()`) now reports each address with the family derived from the address itself, which `net.connect` uses to dial it, rather than the family the wrapped lookup reported.
+
+## 0.5.0
+
+### Minor Changes
+
+- [#6015](https://github.com/bluesky-social/atproto/pull/6015) [`50ffa3a`](https://github.com/bluesky-social/atproto/commit/50ffa3a18cdae58b7dedf777aafc0bc0eb471c41) Thanks [@matthieusieben](https://github.com/matthieusieben)! - **Breaking:** `isIp`, `ifString`, `MaxBytesTransformStream`, `padLines`, `logCancellationError`, `stringifyMessage` and the `ThisParameterOverride` type are no longer exported from `@atproto-labs/fetch`, nor re-exported from `@atproto-labs/fetch-node`.
+
+### Patch Changes
+
+- [#6015](https://github.com/bluesky-social/atproto/pull/6015) [`50ffa3a`](https://github.com/bluesky-social/atproto/commit/50ffa3a18cdae58b7dedf777aafc0bc0eb471c41) Thanks [@matthieusieben](https://github.com/matthieusieben)! - Add a `lookup` option to `safeFetchWrap` and `unicastFetchWrap` to resolve hostnames with something other than `dns.lookup`. The unicast check still applies to its results, and an address that is not a valid IP is now rejected. `unicastLookupWrap(lookup)` applies the same check to any lookup function, for use with a custom dispatcher.
+
+- [#6015](https://github.com/bluesky-social/atproto/pull/6015) [`50ffa3a`](https://github.com/bluesky-social/atproto/commit/50ffa3a18cdae58b7dedf777aafc0bc0eb471c41) Thanks [@matthieusieben](https://github.com/matthieusieben)! - `safeFetchWrap`, `unicastFetchWrap` and `safeDispatchFetchWrap` now return an `AsyncDisposable` fetch function. Disposing it destroys its undici dispatcher, aborting any request still in flight.
+- Updated dependencies [[`c9d2ad9`](https://github.com/bluesky-social/atproto/commit/c9d2ad93cf0f3527622a72842d867c4cf70dc993), [`50ffa3a`](https://github.com/bluesky-social/atproto/commit/50ffa3a18cdae58b7dedf777aafc0bc0eb471c41), [`58ca16d`](https://github.com/bluesky-social/atproto/commit/58ca16d32ccb50b30e1d4c800c6263af7511a4ff), [`50ffa3a`](https://github.com/bluesky-social/atproto/commit/50ffa3a18cdae58b7dedf777aafc0bc0eb471c41)]:
+  - @atproto-labs/fetch@0.5.0
+
+## 0.4.6
+
+### Patch Changes
+
+- [#5950](https://github.com/bluesky-social/atproto/pull/5950) [`b9b1ca7`](https://github.com/bluesky-social/atproto/commit/b9b1ca7f176b93d12e39685799c5f2e1f9a63be7) Thanks [@matthieusieben](https://github.com/matthieusieben)! - Update `vitest` to v5, `vite` to v8.3.8 and `rolldown` to v1.3.3 (dev dependencies)
+- Updated dependencies [[`b9b1ca7`](https://github.com/bluesky-social/atproto/commit/b9b1ca7f176b93d12e39685799c5f2e1f9a63be7)]:
+  - @atproto-labs/fetch@0.4.3
+
+## 0.4.5
+
+### Patch Changes
+
+- Updated dependencies [[`a93db66`](https://github.com/bluesky-social/atproto/commit/a93db663f51405031b9fc12b6f57968a435fddec)]:
+  - @atproto-labs/fetch@0.4.2
+
+## 0.4.4
+
+### Patch Changes
+
+- Updated dependencies [[`7aa8e7e`](https://github.com/bluesky-social/atproto/commit/7aa8e7e9e1422f053447879def4d4cf92a05adbb)]:
+  - @atproto-labs/pipe@0.2.5
+  - @atproto-labs/fetch@0.4.1
+
+## 0.4.3
+
+### Patch Changes
+
+- [#5708](https://github.com/bluesky-social/atproto/pull/5708) [`0e60f3f`](https://github.com/bluesky-social/atproto/commit/0e60f3f007cbd9812975489f0da19bf7613da831) Thanks [@rafaeleyng](https://github.com/rafaeleyng)! - Require patched Undici versions for direct dependencies and versioned dispatchers.
+
+## 0.4.2
+
+### Patch Changes
+
+- [#5694](https://github.com/bluesky-social/atproto/pull/5694) [`fc60876`](https://github.com/bluesky-social/atproto/commit/fc60876949cca1ca28e98273ecfc97a151d3ebfc) Thanks [@devinivy](https://github.com/devinivy)! - Add an optional standalone eMudhra intermediate-key mitigation preload for Node.js HTTPS and Undici clients.
+
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [[`f98b78a`](https://github.com/bluesky-social/atproto/commit/f98b78adbc8963e49823117b007422211f6d3ff2), [`f98b78a`](https://github.com/bluesky-social/atproto/commit/f98b78adbc8963e49823117b007422211f6d3ff2)]:
+  - @atproto-labs/fetch@0.4.0
+
 ## 0.4.0
 
 ### Minor Changes

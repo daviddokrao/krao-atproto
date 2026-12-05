@@ -1,12 +1,12 @@
 import { HOUR, MINUTE, dedupeStrs, mapDefined } from '@atproto/common'
+import { getBlobCidString } from '@atproto/lex-data'
 import {
   type $Typed,
   type Un$Typed,
   type Unknown$TypedObject,
   type UriString,
   atUri,
-  getBlobCidString,
-} from '@atproto/lex'
+} from '@atproto/lex-schema'
 import {
   AtUri,
   type AtUriString,
@@ -28,7 +28,8 @@ import {
   type AssociatedSiteStandardRecord,
   type SiteStandardDocument,
   type SiteStandardPublication,
-  getSiteStandardRecordsFromHydrationMapsByRefs,
+  getExternalRootRef,
+  getSiteStandardRecordsFromRefs,
 } from '../hydration/external.js'
 import type { FeedItem, Like, Post, Repost } from '../hydration/feed.js'
 import type { Follow, Verification } from '../hydration/graph.js'
@@ -36,17 +37,14 @@ import type { HydrationState } from '../hydration/hydrator.js'
 import type { Label } from '../hydration/label.js'
 import {
   type RecordInfo,
-  getStarterPackUriFromFollow,
+  getStarterPackUriFromNotification,
   parseString,
 } from '../hydration/util.js'
 import type { ImageUriBuilder } from '../image/uri.js'
 import { app, site } from '../lexicons/index.js'
-import { viewsLogger } from '../logger.js'
 import type { Notification } from '../proto/bsky_pb.js'
-import {
-  estimateReadingTimeMinutes,
-  validateStandardSiteRecordsForUrl,
-} from '../util/external/standard-site.js'
+import { estimateReadingTimeMinutes } from '../util/external/standard-site.js'
+import { validateExternalEmbedRecord } from '../util/external/validation.js'
 import {
   postUriToPostgateUri,
   postUriToThreadgateUri,
@@ -111,6 +109,7 @@ import {
   type PostView,
   type ProfileAssociatedActivitySubscription,
   type ProfileAssociatedChat,
+  type ProfileLinkRecord,
   type ProfileLinkView,
   type ProfileRecord,
   type ProfileView,
@@ -190,6 +189,7 @@ export class Views {
       threadTagsHide: readonly string[]
       visibilityTagHide: string
       visibilityTagRankPrefix: string
+      externalRecordsSafeDomains?: readonly string[]
     },
   ) {}
 
@@ -392,6 +392,14 @@ export class Views {
               getBlobCidString(link.record.icon),
             )
           : undefined,
+        labels: [
+          ...(state.labels?.getBySubject(ref.uri) ?? []),
+          ...this.selfLabels({
+            uri: ref.uri,
+            cid: link.cid,
+            record: link.record,
+          }),
+        ],
       })
     }
     return links.length ? links : undefined
@@ -588,6 +596,23 @@ export class Views {
       new AtUri(uri).did,
       knownLikers.count,
       knownLikers.actors,
+      'actors',
+      state,
+    )
+  }
+
+  /** Personalized social proof for an external record, in interaction order. */
+  externalKnownInteractors(
+    uri: AtUriString,
+    state: HydrationState,
+  ): KnownLikers | undefined {
+    const viewer = state.ctx?.viewer
+    const known = viewer ? state.externalKnownInteractors?.get(uri) : undefined
+    if (!known) return
+    return this.knownSubjects(
+      new AtUri(uri).did,
+      known.count,
+      [...new Set(known.actors)].filter((did) => did !== viewer).slice(0, 3),
       'actors',
       state,
     )
@@ -910,6 +935,7 @@ export class Views {
       | ProfileRecord
       | LabelerRecord
       | VerificationRecord
+      | ProfileLinkRecord
       | NotificationRecordDeleted
   }): Label[] {
     if (!uri || !cid || !record) return []
@@ -918,7 +944,8 @@ export class Views {
     if (
       !isPostRecordType(record) &&
       !isProfileRecordType(record) &&
-      !isLabelerRecordType(record)
+      !isLabelerRecordType(record) &&
+      !app.bsky.actor.link.$isTypeOf(record)
     ) {
       return []
     }
@@ -1133,11 +1160,16 @@ export class Views {
           ? this.embed(uri, post.record.embed, state, depth + 1)
           : undefined,
       bookmarkCount: aggs?.bookmarks ?? 0,
+      viewCount:
+        state.ctx?.viewer === authorDid
+          ? (state.postViewCounts?.get(uri) ?? undefined)
+          : undefined,
       replyCount: aggs?.replies ?? 0,
       repostCount: aggs?.reposts ?? 0,
       likeCount: aggs?.likes ?? 0,
       quoteCount: aggs?.quotes ?? 0,
       indexedAt: this.indexedAt(post).toISOString() as DatetimeString,
+      editedAt: post.editedAt?.toISOString() as DatetimeString | undefined,
       viewer: viewer
         ? {
             repost: viewer.repost,
@@ -2353,8 +2385,9 @@ export class Views {
     uri: AtUriString,
     state: HydrationState,
     now = Date.now(),
+    cid?: string,
   ): $Typed<ExternalRecordView> | undefined {
-    return externalRecordViewBase(this, uri, state, now)
+    return externalRecordViewBase(this, uri, state, now, cid)
   }
 
   externalEmbed(
@@ -2368,11 +2401,25 @@ export class Views {
     // records were hydrated `ssView` is `undefined` and the spread is a
     // no-op, leaving the base values in place. `associatedRefs` is set
     // last because the post is authoritative about what was pinned.
-    const ssView = this.externalEmbedFromStandardSite({
-      associatedRefs: embed.external.associatedRefs,
-      state,
-      assumedUrl: embed.external.uri,
-    })
+    const root = getExternalRootRef(embed.external.associatedRefs)
+    const verified =
+      root &&
+      validateExternalEmbedRecord({
+        ref: root,
+        url: embed.external.uri,
+        state,
+        safeDomains: this.opts.externalRecordsSafeDomains,
+      })
+    const ssView = verified
+      ? this.externalEmbedFromStandardSite({
+          associatedRefs: embed.external.associatedRefs,
+          state,
+          assumedUrl: embed.external.uri,
+        })
+      : undefined
+    const data = verified
+      ? this.externalRecordView(root.uri, state, undefined, root.cid)
+      : undefined
     // The author-supplied (scraped) thumbnail always wins when present —
     // it's the per-article OG image. Only when the embed has no thumb do
     // we fall back to whatever the SS overlay provides (the document's
@@ -2385,6 +2432,9 @@ export class Views {
           getBlobCidString(embed.external.thumb),
         )
       : undefined
+    if (data && app.bsky.embed.external.viewArticle.$isTypeOf(data)) {
+      data.image ??= embeddedThumb
+    }
     return app.bsky.embed.external.view.$build({
       external: {
         uri: embed.external.uri,
@@ -2394,25 +2444,17 @@ export class Views {
         thumb: embeddedThumb ?? ssView?.thumb,
         associatedRefs: embed.external.associatedRefs,
       },
+      data,
     })
   }
 
   /**
    * Read-path entry point: caller has the post's `external.associatedRefs[]`
-   * and the global hydration state, and we resolve the matching SS records
-   * by ref. Used by `externalEmbed`.
+   * and the global hydration state. Resolve the selected pinned root and its
+   * publication dependency. Used by `externalEmbed`.
    *
-   * Returns a fully-populated `viewExternal['external']` shape (including
-   * the required `uri`/`title`/`description`), or `undefined` if the
-   * records didn't hydrate, didn't pass URL validation, or couldn't
-   * supply the required fields. Callers spread the result over a base
-   * view to layer SS-derived fields on top of post-author-supplied ones.
-   *
-   * `assumedUrl` is the canonical web URL the embed claims to represent
-   * (the post's `external.uri` on the read path, the request's `url` on
-   * compose). Validation logic uses it to confirm the SS records actually
-   * back that URL, and the same value is echoed back as `uri` on the
-   * returned overlay.
+   * The caller must validate the record-to-URL association before rendering.
+   * Returns `undefined` for unavailable records or missing display fields.
    */
   externalEmbedFromStandardSite({
     associatedRefs,
@@ -2423,12 +2465,21 @@ export class Views {
     state: HydrationState
     assumedUrl: string
   }): ExternalEmbedView['external'] | undefined {
-    const { document, publication } =
-      getSiteStandardRecordsFromHydrationMapsByRefs(
-        associatedRefs,
-        state.siteStandardDocuments,
-        state.siteStandardPublications,
-      )
+    const { document, publication } = getSiteStandardRecordsFromRefs(
+      associatedRefs,
+      state.externalRecordsByRef,
+      state.externalRecords,
+    )
+    for (const selected of [document, publication]) {
+      if (
+        selected &&
+        (state.actors?.get(creatorFromUri(selected.ref.uri)) === null ||
+          (!state.ctx?.includeTakedowns &&
+            state.labels?.get(selected.ref.uri)?.isTakendown))
+      ) {
+        return undefined
+      }
+    }
     return this.externalEmbedFromStandardSiteRecords({
       document,
       publication,
@@ -2444,17 +2495,8 @@ export class Views {
    * that `externalEmbedFromStandardSite` does. Used by
    * `getEmbedExternalView`.
    *
-   * Returns a fully-populated `viewExternal['external']` shape (including
-   * the required `uri`/`title`/`description`), or `undefined` if any of
-   * the validation gates rejected the pair or the records couldn't
-   * supply the required fields.
-   *
-   * `state` is still needed for label hydration. `assumedUrl` is the
-   * canonical web URL the embed claims to represent (the post's
-   * `external.uri` on the read path, the request's `url` on compose);
-   * validation logic uses it to confirm the SS records actually back that
-   * URL, and the same value is echoed back as `uri` on the returned
-   * overlay.
+   * The caller must validate the record-to-URL association before rendering.
+   * `assumedUrl` is echoed as the overlay's URL, not inferred from the records.
    */
   externalEmbedFromStandardSiteRecords({
     document,
@@ -2468,32 +2510,7 @@ export class Views {
     state: HydrationState
     assumedUrl: string
   }): ExternalEmbedView['external'] | undefined {
-    // Three layers of validation gate this overlay:
-    //
-    //  1. Hydrator nulls taken-down records and mirrors the null across
-    //     doc/pub pairs (see `actionSiteStandardTakedownLabels` in
-    //     `hydration/hydrator.ts`).
-    //  2. The lookups guarantee structural agreement between doc and pub
-    //     — matching `site`/`uri`, no orphan doc claiming a missing
-    //     publication (see `getSiteStandardRecordsFromHydrationMapsByRefs`
-    //     in `hydration/external.ts`).
-    //  3. `validateStandardSiteRecordsForUrl` below re-checks the doc/pub
-    //     relationship and that the records back the URL the embed claims
-    //     (see `util/external/standard-site.ts`).
-    //
-    // If any layer rejected, callers see `undefined` and fall back to the
-    // bare embed rather than render partial / disagreeing enrichment.
     if (!document && !publication) return undefined
-    if (!validateStandardSiteRecordsForUrl(document, publication, assumedUrl)) {
-      viewsLogger.warn(
-        {
-          documentUri: document?.ref.uri,
-          publicationUri: publication?.ref.uri,
-        },
-        'site.standard URL validation failed',
-      )
-      return undefined
-    }
 
     // viewExternal requires `title` and `description`. If neither side of
     // the pair supplies usable values for both, there's no enrichment to
@@ -2656,6 +2673,7 @@ export class Views {
       opThreadPostIndex: postInfo?.opThreadPostIndex,
       opThreadPostCount: postInfo?.opThreadPostCount,
       indexedAt: postView.indexedAt,
+      editedAt: postView.editedAt,
       embeds: depth > 1 ? undefined : postView.embed ? [postView.embed] : [],
     })
   }
@@ -2880,9 +2898,7 @@ export class Views {
       recordInfo = state.reposts?.get(notif.uri as AtUriString)
     } else if (uri.collection === app.bsky.graph.follow.$type) {
       recordInfo = state.follows?.get(notif.uri as AtUriString)
-      if (recordInfo) {
-        starterPackUri = getStarterPackUriFromFollow(recordInfo.record)
-      }
+      starterPackUri = getStarterPackUriFromNotification(notif.reasonSubject)
     } else if (uri.collection === app.bsky.graph.verification.$type) {
       // When a verification record is removed, the record won't be found,
       // both for the `verified` and `unverified` notifications.
@@ -2942,9 +2958,9 @@ export class Views {
     const defs = app.bsky.notification.getGroupedNotifications
     const followItem = (item: NotificationItem) => {
       const notif = item.raw
-      const followRecord = state.follows?.get(notif.uri)?.record
-      const starterPackUri =
-        followRecord && getStarterPackUriFromFollow(followRecord)
+      const starterPackUri = getStarterPackUriFromNotification(
+        notif.reasonSubject,
+      )
       return {
         actor: item.actorDid,
         starterPack:
@@ -3048,6 +3064,7 @@ export class Views {
           items: group.items.map((item) => ({
             actor: item.actorDid,
             post: item.raw.uri,
+            parent: state.posts?.get(item.raw.uri)?.record.reply?.parent.uri,
           })),
         })
         break

@@ -1,2 +1,6 @@
 # @atproto/lex
 src/lexicons
+
+# Lexicons are installed (symlinked) from the repo-wide lexicons, the
+# overrides and the API package: see lexicons.json
+/lexicons

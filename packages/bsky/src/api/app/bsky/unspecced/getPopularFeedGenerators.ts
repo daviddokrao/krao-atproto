@@ -17,7 +17,7 @@ import {
 // In the future may take into consideration popularity via likes w/ its own dataplane endpoint.
 export default function (server: Server, ctx: AppContext) {
   server.add(app.bsky.unspecced.getPopularFeedGenerators, {
-    auth: ctx.authVerifier.standardOptional,
+    auth: ctx.authVerifier.standardReadOptional(),
     handler: async ({ auth, params, req }) => {
       const viewer = auth.credentials.iss
       const labelers = ctx.reqLabelers(req)
@@ -28,6 +28,7 @@ export default function (server: Server, ctx: AppContext) {
         }),
       )
       const hydrateCtx = await ctx.hydrator.createContext({
+        xrpcEndpoint: app.bsky.unspecced.getPopularFeedGenerators.$lxm,
         viewer,
         labelers,
         features,
@@ -72,14 +73,14 @@ export default function (server: Server, ctx: AppContext) {
                 .catch(asInvalidRequest())
               uris = res.uris as AtUriString[]
             }
-          } else if (ctx.topicsClient ?? ctx.irisClient) {
+          } else if (ctx.irisClient) {
             /*
              * Krao: the feeds come from the Krao indexer (as for
              * getSuggestedFeeds), since nothing fills the suggested_feed
              * table. It returns one page.
              */
             if (cursor) return { feeds: [] }
-            const res = await (ctx.topicsClient ?? ctx.irisClient)!.call(
+            const res = await ctx.irisClient.call(
               app.bsky.unspecced.getSuggestedFeedsSkeleton,
               { limit: Math.min(limit, 25), viewer: viewer ?? undefined },
             )

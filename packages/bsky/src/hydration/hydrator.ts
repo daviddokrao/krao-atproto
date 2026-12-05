@@ -1,6 +1,6 @@
 import assert from 'node:assert'
 import { chunkArray, dedupeStrs, mapDefined } from '@atproto/common'
-import { type NsidString, atUri, isDidString } from '@atproto/lex'
+import { type NsidString, atUri, isDidString } from '@atproto/lex-schema'
 import {
   AtUri,
   type AtUriString,
@@ -23,14 +23,12 @@ import type {
   Notification,
   RecordRef,
 } from '../proto/bsky_pb.js'
-import { events } from '../telemetry/events.js'
-import { SITE_STANDARD_NSID_PREFIX } from '../util/external/standard-site.js'
-import { uriToDid, uriToDid as didFromUri } from '../util/uris.js'
+import { type HydrationXrpcEndpoint, events } from '../telemetry/events.js'
+import { recordUriOf, uriToDid, uriToDid as didFromUri } from '../util/uris.js'
 import type { ParsedLabelers } from '../util.js'
 import { MAX_PROFILE_LINKS } from '../views/profile-link-rules.js'
 import {
   type ProfileRecord,
-  isExternalEmbedType,
   isListRuleType,
   isRecordEmbedType,
   isRecordWithMediaType,
@@ -47,18 +45,23 @@ import {
   type ProfileViewerStates,
 } from './actor.js'
 import {
-  type ExactRecordKey,
+  EXTERNAL_HYDRATION_LIMITS,
+  type ExternalHydrationLevel,
+  type ExternalHydrationOptions,
   type ExternalHydrationTracker,
   ExternalHydrator,
+  type ExternalKnownInteractors,
+  type ExternalPublicationSubscriptions,
   type ExternalRecordBacklinkCounts,
   type ExternalRecordBacklinks,
+  type ExternalRecordLikes,
   type ExternalRecords,
   type ExternalRecordsByRef,
-  type SiteStandardDocuments,
-  type SiteStandardPublications,
+  MAX_CONCURRENT_BACKLINK_REQUESTS,
+  MAX_EXTERNAL_HYDRATION_PASSES,
   actionExternalRecordTakedowns,
+  externalAssociatedRefsFromPosts,
   genericRecordKey,
-  parseGenericRecordKey,
   trackExternalHydration,
 } from './external.js'
 import {
@@ -71,6 +74,7 @@ import {
   type Likes,
   type Post,
   type PostAggs,
+  type PostViewCounts,
   type PostViewerStates,
   type Postgates,
   type Posts,
@@ -105,7 +109,7 @@ import {
   HydrationMap,
   type ItemRef,
   type RecordInfo,
-  getStarterPackUriFromFollow,
+  getStarterPackUriFromNotification,
   mergeManyMaps,
   mergeMaps,
   mergeNestedMaps,
@@ -115,13 +119,14 @@ import {
 
 export class HydrateCtx {
   labelers = this.vals.labelers
-  viewer = this.vals.viewer !== null ? serviceRefToDid(this.vals.viewer) : null
+  viewer = this.vals.viewer
   includeTakedowns = this.vals.includeTakedowns
   overrideIncludeTakedownsForActor = this.vals.overrideIncludeTakedownsForActor
   include3pBlocks = this.vals.include3pBlocks
   skipViewerBlocks = this.vals.skipViewerBlocks
   includeDebugField = this.vals.includeDebugField
   features = this.vals.features
+  xrpcEndpoint = this.vals.xrpcEndpoint
   constructor(private vals: HydrateCtxVals) {}
   // Convenience with use with dataplane.getActors cache control
   get skipCacheForViewer() {
@@ -144,6 +149,8 @@ export type HydrateCtxVals = {
   skipViewerBlocks?: boolean
   includeDebugField?: boolean
   features: ScopedFeatureGatesClient
+  /** Set by handlers from their method's `$lxm`, never from request input. */
+  xrpcEndpoint?: HydrationXrpcEndpoint
 }
 
 export type ListItemSubjectOptOuts = HydrationMap<AtUriString, true>
@@ -155,6 +162,7 @@ export type HydrationState = {
   profileAggs?: ProfileAggs
   posts?: Posts
   postAggs?: PostAggs
+  postViewCounts?: PostViewCounts
   postViewers?: PostViewerStates
   threadContexts?: ThreadContexts
   postBlocks?: PostBlocks
@@ -192,8 +200,9 @@ export type HydrationState = {
   /** Available backlink source URIs per target, potentially from a partial page. */
   externalRecordBacklinks?: ExternalRecordBacklinks
   externalRecordBacklinkCounts?: ExternalRecordBacklinkCounts
-  siteStandardDocuments?: SiteStandardDocuments
-  siteStandardPublications?: SiteStandardPublications
+  externalKnownInteractors?: ExternalKnownInteractors
+  externalRecordLikes?: ExternalRecordLikes
+  externalPublicationSubscriptions?: ExternalPublicationSubscriptions
 }
 
 type HydrateKnownLikersOptions = {
@@ -205,6 +214,11 @@ type HydratePostsOptions = Pick<
   'processDynamicTagsForView'
 > & {
   knownLikers?: HydrateKnownLikersOptions
+  skipReplyBlocks?: boolean
+  /** Keep associated posts from expanding into another modality graph. */
+  skipExternalHydration?: boolean
+  externalSeenRecordKeys?: Set<string>
+  externalPublicationSubscriptions?: ExternalPublicationSubscriptions
 }
 
 type HydrateFeedItemsOptions = {
@@ -259,8 +273,10 @@ export type Bookmarks = HydrationMap<DidString, HydrationMap<string, Bookmark>>
  * Values within this config object may be passed to other sub-hydrators.
  */
 export type HydratorConfig = {
+  postViewCountsStartAt?: Date
   debugFieldAllowedDids: Set<string>
   featureGatesClient: FeatureGatesClient
+  needsReviewTagSources?: readonly DidString[]
 }
 
 export class Hydrator {
@@ -282,7 +298,7 @@ export class Hydrator {
     this.external = new ExternalHydrator(dataplane)
     this.feed = new FeedHydrator(dataplane)
     this.graph = new GraphHydrator(dataplane)
-    this.label = new LabelHydrator(dataplane)
+    this.label = new LabelHydrator(dataplane, config.needsReviewTagSources)
     this.serviceLabelers = new Set(serviceLabelers)
   }
 
@@ -428,18 +444,19 @@ export class Hydrator {
             return this.hydrateStarterPacksBasic([...starterPackUriSet], ctx)
           })()
         : undefined
-      const profileLinksPromise = detailed
+      const profileLinksPromises = detailed
         ? (async () => {
             const state = await profileStatePromise
-            return this.actor
-              .getProfileLinks(
-                profileLinkUris(dids, state.actors),
-                ctx.includeTakedowns,
-              )
-              .catch((err): ProfileLinks => {
-                hydrationLogger.error({ err }, 'Failed to get profile links')
-                return new HydrationMap()
-              })
+            const linkUris = profileLinkUris(dids, state.actors)
+            return Promise.all([
+              this.actor
+                .getProfileLinks(linkUris, ctx.includeTakedowns)
+                .catch((err): ProfileLinks => {
+                  hydrationLogger.error({ err }, 'Failed to get profile links')
+                  return new HydrationMap()
+                }),
+              this.label.getLabelsForSubjects(linkUris, ctx.labelers),
+            ])
           })()
         : undefined
 
@@ -447,18 +464,27 @@ export class Hydrator {
         profileState,
         bidirectionalBlocks,
         starterPackState,
-        profileLinks,
+        [profileLinks, profileLinksLabels],
       ] = await Promise.all([
         profileStatePromise,
         bidirectionalBlocksPromise,
         starterPackStatePromise,
-        profileLinksPromise,
+        profileLinksPromises || [],
       ])
+
+      if (!ctx.includeTakedowns && profileLinks && profileLinksLabels) {
+        actionTakedownLabels(
+          [...profileLinks.keys()],
+          profileLinks,
+          profileLinksLabels,
+        )
+      }
 
       return mergeManyStates(profileState, starterPackState ?? {}, {
         knownFollowers,
         bidirectionalBlocks,
         profileLinks,
+        labels: profileLinksLabels,
         ctx,
       })
     })()
@@ -758,6 +784,21 @@ export class Hydrator {
       ...embedPostUrisLayer1.map(uriToRef), // supports aggregates on embed #viewRecords
       ...embedPostUrisLayer2.map(uriToRef),
     ]
+    const viewCountsStartAt = this.config.postViewCountsStartAt
+    const viewCountUris =
+      ctx.viewer &&
+      viewCountsStartAt &&
+      viewCountsStartAt.getTime() <= Date.now()
+        ? dedupeStrs(allRefs.map((ref) => ref.uri)).filter((uri) => {
+            const post = posts.get(uri)
+            return (
+              didFromUri(uri) === ctx.viewer &&
+              !!post &&
+              post.indexedAt >= viewCountsStartAt &&
+              post.sortedAt >= viewCountsStartAt
+            )
+          })
+        : []
     const threadRefs = allRefs.map((ref) => ({
       ...ref,
       threadRoot: posts.get(ref.uri)?.record.reply?.root.uri ?? ref.uri,
@@ -768,20 +809,6 @@ export class Hydrator {
         postUrisWithPostgates.add(uri)
       }
     }
-
-    const siteStandardRefs = siteStandardRefsFromPosts(
-      postsLayer0,
-      postsLayer1,
-      postsLayer2,
-    )
-    const siteStandardLabelSubjects = dedupeStrs(
-      siteStandardRefs.map((ref) => ref.uri),
-    )
-    // Site-standard record owners need profile basics so we can populate
-    // `associatedProfiles` on the external embed view. Include them in the
-    // post-author profile fetch below; any DIDs surfaced later by the
-    // dataplane are picked up by the top-up after the parallel batch.
-    const ssRefDids = siteStandardRefs.map((ref) => uriToDid(ref.uri))
 
     // Collect known-liker profiles and author-liker block relationships.
     const knownLikers = await knownLikersPromise
@@ -798,12 +825,12 @@ export class Hydrator {
 
     const knownProfileDids = dedupeStrs([
       ...allPostUris.map(didFromUri),
-      ...ssRefDids,
       ...knownLikerDids,
     ])
 
     const [
       postAggs,
+      postViewCounts,
       postViewers,
       labels,
       {
@@ -817,61 +844,50 @@ export class Hydrator {
       labelerState,
       starterPackState,
       postgates,
-      {
-        documents: siteStandardDocuments,
-        publications: siteStandardPublications,
-      },
+      externalState,
     ] = await Promise.all([
       this.feed.getPostAggregates(allRefs, ctx.viewer),
+      this.feed.getPostViewCounts(viewCountUris),
       ctx.viewer
         ? this.feed.getPostViewerStates(threadRefs, ctx.viewer)
         : undefined,
-      this.label.getLabelsForSubjects(
-        [...allPostUris, ...siteStandardLabelSubjects],
-        ctx.labelers,
-      ),
-      this.hydratePostBlocks(posts, ctx, authorsAndKnownLikersRelationships),
+      this.label.getLabelsForSubjects(allPostUris, ctx.labelers),
+      this.hydratePostBlocks(posts, ctx, authorsAndKnownLikersRelationships, {
+        skipReplyBlocks: options.skipReplyBlocks,
+      }),
       this.hydrateProfiles(knownProfileDids, ctx),
       this.hydrateLists([...nestedListUris, ...threadgateListUris], ctx),
       this.hydrateFeedGens(nestedFeedGenUris, ctx),
       this.hydrateLabelers(nestedLabelerDids, ctx),
       this.hydrateStarterPacksBasic(nestedStarterPackUris, ctx),
       this.feed.getPostgatesForPosts([...postUrisWithPostgates.values()]),
-      this.external.getSiteStandardRecordsByRef(
-        siteStandardRefs,
-        ctx.includeTakedowns,
-      ),
+      options.skipExternalHydration
+        ? {}
+        : this.hydrateEmbedExternalViewFromRefs(
+            externalAssociatedRefsFromPosts(
+              postsLayer0,
+              postsLayer1,
+              postsLayer2,
+            ),
+            ctx,
+            {
+              hydration: 'detailed',
+              seenRecordKeys: options.externalSeenRecordKeys,
+              publicationSubscriptions:
+                options.externalPublicationSubscriptions ??
+                state.externalPublicationSubscriptions,
+              recordLikes: state.externalRecordLikes,
+            },
+          ),
     ])
     if (!ctx.includeTakedowns) {
       actionTakedownLabels(allPostUris, posts, labels)
-      actionSiteStandardTakedownLabels(
-        siteStandardDocuments,
-        siteStandardPublications,
-        labels,
-      )
     }
 
-    // Defensive top-up: in the unlikely case the dataplane returned a
-    // publication owned by a DID not present in the post-author or
-    // pinned-ref sets, fetch its profile serially and fold it in.
-    const knownProfileDidsSet = new Set(knownProfileDids)
-    const extraSsDids: DidString[] = []
-    for (const key of siteStandardPublications.keys()) {
-      const did = uriToDid(parseGenericRecordKey(key).uri)
-      if (!knownProfileDidsSet.has(did)) {
-        knownProfileDidsSet.add(did)
-        extraSsDids.push(did)
-      }
-    }
-    const mergedProfileState = extraSsDids.length
-      ? mergeStates(
-          profileState,
-          await this.hydrateProfilesBasic(extraSsDids, ctx),
-        )
-      : profileState
     // combine all hydration state
     return mergeManyStates(
-      mergedProfileState,
+      externalState,
+      profileState,
       listState,
       feedGenState,
       labelerState,
@@ -879,6 +895,7 @@ export class Hydrator {
       {
         posts,
         postAggs,
+        postViewCounts,
         postViewers,
         postBlocks,
         knownLikers,
@@ -886,8 +903,6 @@ export class Hydrator {
         labels,
         threadgates,
         postgates,
-        siteStandardDocuments,
-        siteStandardPublications,
         ctx,
       },
     )
@@ -897,6 +912,7 @@ export class Hydrator {
     posts: Posts,
     ctx: HydrateCtx,
     additionalRelationships: RelationshipPair[] = [],
+    opts?: { skipReplyBlocks?: boolean },
   ): Promise<{
     postBlocks: PostBlocks
     additionalRelationshipsBidirectionalBlocks: BidirectionalBlocks
@@ -910,20 +926,21 @@ export class Hydrator {
       const creator = didFromUri(uri)
       const postBlockPairs: PostBlockPairs = {}
       postBlocksPairs.set(uri, postBlockPairs)
-      // 3p block for replies
-      const parentUri = post.reply?.parent.uri
-      const parentDid = parentUri && didFromUri(parentUri)
-      if (parentDid && parentDid !== creator) {
-        const pair: RelationshipPair = [creator, parentDid]
-        relationships.push(pair)
-        postBlockPairs.parent = pair
-      }
-      const rootUri = post.reply?.root.uri
-      const rootDid = rootUri && didFromUri(rootUri)
-      if (rootDid && rootDid !== creator) {
-        const pair: RelationshipPair = [creator, rootDid]
-        relationships.push(pair)
-        postBlockPairs.root = pair
+      if (!opts?.skipReplyBlocks) {
+        const parentUri = post.reply?.parent.uri
+        const parentDid = parentUri && didFromUri(parentUri)
+        if (parentDid && parentDid !== creator) {
+          const pair: RelationshipPair = [creator, parentDid]
+          relationships.push(pair)
+          postBlockPairs.parent = pair
+        }
+        const rootUri = post.reply?.root.uri
+        const rootDid = rootUri && didFromUri(rootUri)
+        if (rootDid && rootDid !== creator) {
+          const pair: RelationshipPair = [creator, rootDid]
+          relationships.push(pair)
+          postBlockPairs.root = pair
+        }
       }
       // 3p block for record embeds
       for (const embedUri of nestedRecordUris(post)) {
@@ -1048,51 +1065,82 @@ export class Hydrator {
    * generic batch within the traversal (the root batch is pass 1); nested
    * batches continue the count. Nested passes share the caller's
    * `hydrationMetrics` tracker; without one, this call owns the traversal and
-   * reports its totals.
+   * reports its totals. `options.hydration` (default `'detailed'`) applies to
+   * the whole traversal and is propagated to every nested pass.
    */
   async hydrateEmbedExternalViewFromUris(
     uris: AtUriString[],
     ctx: HydrateCtx,
-    seenRecordKeys: Set<string> = new Set(),
-    hydrationPass = 1,
-    hydrationMetrics?: ExternalHydrationTracker,
+    options: ExternalHydrationOptions = {},
   ): Promise<HydrationState> {
+    const {
+      hydration = 'detailed',
+      seenRecordKeys = new Set<string>(),
+      hydrationPass = 1,
+      hydrationMetrics,
+      publicationSubscriptions = ctx.viewer ? new HydrationMap() : undefined,
+      recordLikes = ctx.viewer ? new HydrationMap() : undefined,
+      knownInteractors = false,
+      knownInteractorsCache = knownInteractors && ctx.viewer
+        ? new HydrationMap()
+        : undefined,
+    } = options
     return trackExternalHydration(
       'uris',
+      ctx.xrpcEndpoint,
       hydrationMetrics,
       (hydrationMetrics) =>
         this.hydrateEmbedExternalView(
           uris.map(uriToRef),
           ctx,
+          hydration,
           seenRecordKeys,
           hydrationPass,
           hydrationMetrics,
+          publicationSubscriptions,
+          recordLikes,
+          knownInteractors ? knownInteractorsCache : undefined,
         ),
     )
   }
 
   /**
-   * Like `hydrateEmbedExternalViewFromUris`, but for exact record versions
-   * pinned by strong refs. Roots land only in `externalRecordsByRef`; their
+   * Like `hydrateEmbedExternalViewFromUris`, but accepts optional CID pins per
+   * root. Pinned roots land only in `externalRecordsByRef`; unpinned roots and
    * URI dependencies are hydrated as latest versions by the URI path.
    */
   async hydrateEmbedExternalViewFromRefs(
-    refs: Required<ItemRef>[],
+    refs: ItemRef[],
     ctx: HydrateCtx,
-    seenRecordKeys: Set<string> = new Set(),
-    hydrationPass = 1,
-    hydrationMetrics?: ExternalHydrationTracker,
+    options: ExternalHydrationOptions = {},
   ): Promise<HydrationState> {
+    const {
+      hydration = 'detailed',
+      seenRecordKeys = new Set<string>(),
+      hydrationPass = 1,
+      hydrationMetrics,
+      publicationSubscriptions = ctx.viewer ? new HydrationMap() : undefined,
+      recordLikes = ctx.viewer ? new HydrationMap() : undefined,
+      knownInteractors = false,
+      knownInteractorsCache = knownInteractors && ctx.viewer
+        ? new HydrationMap()
+        : undefined,
+    } = options
     return trackExternalHydration(
       'refs',
+      ctx.xrpcEndpoint,
       hydrationMetrics,
       (hydrationMetrics) =>
         this.hydrateEmbedExternalView(
           refs,
           ctx,
+          hydration,
           seenRecordKeys,
           hydrationPass,
           hydrationMetrics,
+          publicationSubscriptions,
+          recordLikes,
+          knownInteractors ? knownInteractorsCache : undefined,
         ),
     )
   }
@@ -1100,16 +1148,27 @@ export class Hydrator {
   private async hydrateEmbedExternalView(
     refs: ItemRef[],
     ctx: HydrateCtx,
+    hydration: ExternalHydrationLevel,
     seenRecordKeys: Set<string>,
     hydrationPass: number,
     hydrationMetrics: ExternalHydrationTracker,
+    publicationSubscriptions: ExternalPublicationSubscriptions | undefined,
+    recordLikes: ExternalRecordLikes | undefined,
+    knownInteractorsCache: ExternalKnownInteractors | undefined,
   ): Promise<HydrationState> {
     // Filter at the entry point so each lookup runs at most once per shared
     // traversal, even for callers that did not prefilter their input. Null or
     // unavailable results stay seen as completed lookups. Nothing unseen means
     // no hydration work, and no pass is consumed.
     const items = takeUnseenRefs(refs, seenRecordKeys)
-    if (!items.length) return { ctx }
+    if (!items.length) {
+      return {
+        ctx,
+        externalPublicationSubscriptions: publicationSubscriptions,
+        externalRecordLikes: recordLikes,
+        externalKnownInteractors: knownInteractorsCache,
+      }
+    }
     // Get any bare URIs to fetch
     const byUriValues = items
       .filter(({ cid }) => cid === undefined)
@@ -1162,6 +1221,9 @@ export class Hydrator {
       labels,
       externalRecords,
       externalRecordsByRef,
+      externalPublicationSubscriptions: publicationSubscriptions,
+      externalRecordLikes: recordLikes,
+      externalKnownInteractors: knownInteractorsCache,
     })
     actionExternalRecordTakedowns(baseState, ctx.includeTakedowns)
 
@@ -1170,9 +1232,16 @@ export class Hydrator {
       baseState,
       items,
       ctx,
-      seenRecordKeys,
-      hydrationPass,
-      hydrationMetrics,
+      {
+        hydration,
+        seenRecordKeys,
+        hydrationPass,
+        hydrationMetrics,
+        publicationSubscriptions,
+        recordLikes,
+        knownInteractors: !!knownInteractorsCache,
+        knownInteractorsCache,
+      },
     )
 
     // A supplemental latest lookup returning the same URI and CID is the same
@@ -1194,27 +1263,47 @@ export class Hydrator {
    * `hydrationPass` is the number of the generic batch that produced `state`
    * (1-based, default 1 for prehydrated state, which is treated as the root
    * batch); the next nested batch is `hydrationPass + 1`. `hydrationMetrics`
-   * is shared as in `hydrateEmbedExternalViewFromUris`.
+   * is shared as in `hydrateEmbedExternalViewFromUris`. `options.hydration`
+   * (default `'detailed'`) decides, per collection, whether social-preview
+   * samples are scheduled; backlink counts and content dependencies are
+   * discovered at both levels.
    */
   async hydrateExternalViewDependencies(
     state: HydrationState,
     refs: ItemRef[],
     ctx: HydrateCtx,
-    seenRecordKeys: Set<string> = new Set(),
-    hydrationPass = 1,
-    hydrationMetrics?: ExternalHydrationTracker,
+    options: ExternalHydrationOptions = {},
   ): Promise<HydrationState> {
+    const {
+      hydration = 'detailed',
+      seenRecordKeys = new Set<string>(),
+      hydrationPass = 1,
+      hydrationMetrics,
+      publicationSubscriptions = state.externalPublicationSubscriptions ??
+        (ctx.viewer ? new HydrationMap() : undefined),
+      recordLikes = state.externalRecordLikes ??
+        (ctx.viewer ? new HydrationMap() : undefined),
+      knownInteractors = false,
+      knownInteractorsCache = knownInteractors && ctx.viewer
+        ? (state.externalKnownInteractors ?? new HydrationMap())
+        : undefined,
+    } = options
     return trackExternalHydration(
       'dependencies',
+      ctx.xrpcEndpoint,
       hydrationMetrics,
       (hydrationMetrics) =>
         this.discoverExternalViewDependencies(
           state,
           refs,
           ctx,
+          hydration,
           seenRecordKeys,
           hydrationPass,
           hydrationMetrics,
+          publicationSubscriptions,
+          recordLikes,
+          knownInteractors ? knownInteractorsCache : undefined,
         ),
     )
   }
@@ -1223,17 +1312,27 @@ export class Hydrator {
     state: HydrationState,
     refs: ItemRef[],
     ctx: HydrateCtx,
+    hydration: ExternalHydrationLevel,
     seenRecordKeys: Set<string>,
     hydrationPass: number,
     hydrationMetrics: ExternalHydrationTracker,
+    publicationSubscriptions: ExternalPublicationSubscriptions | undefined,
+    recordLikes: ExternalRecordLikes | undefined,
+    knownInteractorsCache: ExternalKnownInteractors | undefined,
   ): Promise<HydrationState> {
-    // Backlink sources to sample per target, each with its own bound.
+    // Social-preview backlink sources to sample per target, each with its own
+    // bound. A target with no samples still gets its aggregate count.
     const targets = new Map<
       AtUriString,
       { collection: NsidString; limit: number }[]
     >()
     const discoveredUris = new Set<AtUriString>()
+    const publicationUris = new Set<AtUriString>()
+    const documentUris = new Set<AtUriString>()
+    const galleryUris = new Set<AtUriString>()
 
+    const rootBatch = !hydrationMetrics.rootsCounted
+    hydrationMetrics.rootsCounted = true
     for (const ref of refs) {
       /*
        *  Additional safety in case this method is ever called directly.
@@ -1247,13 +1346,21 @@ export class Hydrator {
           ? state.externalRecords?.get(uri)
           : state.externalRecordsByRef?.get(genericRecordKey({ uri, cid }))
       )?.record
+      if (rootBatch) {
+        hydrationMetrics.roots += 1
+        if (record) hydrationMetrics.rootsResolved += 1
+      } else {
+        hydrationMetrics.dependencies += 1
+        if (record) hydrationMetrics.dependenciesResolved += 1
+      }
       if (!record) continue
       const parsed = parseAtUriString(uri)
       if (
         !parsed.success ||
         !isDidString(parsed.value.authority) ||
         !parsed.value.rkey ||
-        parsed.value.hash
+        parsed.value.query !== undefined ||
+        parsed.value.hash !== undefined
       ) {
         continue
       }
@@ -1266,28 +1373,35 @@ export class Hydrator {
         collection === site.standard.document.$type &&
         site.standard.document.$matches(record, { strict: false })
       ) {
-        targets.set(uri, [
-          {
-            collection: site.standard.graph.recommend.$type,
-            limit: ExternalHydrator.MAX_BACKLINK_PREVIEWS,
-          },
-        ])
+        documentUris.add(uri)
+        targets.set(uri, [])
 
         const publicationUri = recordUriOf(
           record.site,
           site.standard.publication.$type,
         )
-        if (publicationUri) discoveredUris.add(publicationUri)
+        if (publicationUri) {
+          discoveredUris.add(publicationUri)
+          publicationUris.add(publicationUri)
+        }
       } else if (
         collection === site.standard.publication.$type &&
         site.standard.publication.$matches(record, { strict: false })
       ) {
-        targets.set(uri, [
-          {
-            collection: site.standard.graph.subscription.$type,
-            limit: ExternalHydrator.MAX_BACKLINK_PREVIEWS,
-          },
-        ])
+        publicationUris.add(uri)
+        const limits =
+          EXTERNAL_HYDRATION_LIMITS[site.standard.publication.$type]
+        targets.set(
+          uri,
+          hydration === 'detailed'
+            ? [
+                {
+                  collection: site.standard.graph.subscription.$type,
+                  limit: limits.subscriberPreviews,
+                },
+              ]
+            : [],
+        )
       } else if (
         collection === place.stream.livestream.$type &&
         place.stream.livestream.$matches(record, { strict: false })
@@ -1297,16 +1411,15 @@ export class Hydrator {
         collection === social.grain.gallery.$type &&
         social.grain.gallery.$matches(record, { strict: false })
       ) {
-        targets.set(uri, [
-          {
-            collection: social.grain.favorite.$type,
-            limit: ExternalHydrator.MAX_BACKLINK_PREVIEWS,
-          },
-          {
-            collection: social.grain.gallery.item.$type,
-            limit: ExternalHydrator.MAX_BACKLINK_GALLERY_ITEMS,
-          },
-        ])
+        galleryUris.add(uri)
+        const limits = EXTERNAL_HYDRATION_LIMITS[social.grain.gallery.$type]
+        // Membership items are content, sampled at every level.
+        const samples: { collection: NsidString; limit: number }[] = []
+        samples.push({
+          collection: social.grain.gallery.item.$type,
+          limit: limits.items,
+        })
+        targets.set(uri, samples)
       } else if (
         collection === social.grain.gallery.item.$type &&
         social.grain.gallery.item.$matches(record, { strict: false })
@@ -1314,8 +1427,109 @@ export class Hydrator {
         // Items have no backlinks; they only point at their photo.
         const photoUri = recordUriOf(record.item, social.grain.photo.$type)
         if (photoUri) discoveredUris.add(photoUri)
+      } else if (
+        // @NOTE Preview actions must not refetch pinned targets as latest.
+        rootBatch &&
+        collection === site.standard.graph.recommend.$type &&
+        site.standard.graph.recommend.$matches(record, { strict: false })
+      ) {
+        const documentUri = recordUriOf(
+          record.document,
+          site.standard.document.$type,
+        )
+        if (documentUri) discoveredUris.add(documentUri)
+      } else if (
+        rootBatch &&
+        collection === site.standard.graph.subscription.$type &&
+        site.standard.graph.subscription.$matches(record, { strict: false })
+      ) {
+        const publicationUri = recordUriOf(
+          record.publication,
+          site.standard.publication.$type,
+        )
+        if (publicationUri) discoveredUris.add(publicationUri)
+      } else if (
+        rootBatch &&
+        collection === social.grain.favorite.$type &&
+        social.grain.favorite.$matches(record, { strict: false })
+      ) {
+        const galleryUri = recordUriOf(
+          record.subject,
+          social.grain.gallery.$type,
+        )
+        if (galleryUri) discoveredUris.add(galleryUri)
       }
     }
+
+    const knownInteractorsPromise = this.hydrateExternalKnownInteractors(
+      [
+        { uris: documentUris, collection: site.standard.graph.recommend.$type },
+        { uris: galleryUris, collection: social.grain.favorite.$type },
+        {
+          uris: publicationUris,
+          collection: site.standard.graph.subscription.$type,
+        },
+      ],
+      ctx,
+      knownInteractorsCache,
+      hydrationMetrics,
+    )
+
+    const viewerLookups = (
+      [
+        {
+          uris: publicationUris,
+          collection: site.standard.graph.subscription.$type,
+          interactions: publicationSubscriptions,
+        },
+        {
+          uris: documentUris,
+          collection: site.standard.graph.recommend.$type,
+          interactions: recordLikes,
+        },
+        {
+          uris: galleryUris,
+          collection: social.grain.favorite.$type,
+          interactions: recordLikes,
+        },
+      ] as const
+    ).map(async ({ uris, collection, interactions }) => {
+      if (!interactions || !ctx.viewer) return
+      const uncached = [...uris].filter((uri) => !interactions.has(uri))
+      // @NOTE Reserve unknown outcomes before awaiting so shared request caches
+      // never repeat lookups, including failed or truncated ones.
+      for (const uri of uncached) interactions.set(uri, null)
+      for (const batch of chunkArray(
+        uncached,
+        ExternalHydrator.MAX_BACKLINK_ACTOR_TARGETS_PER_REQUEST,
+      )) {
+        try {
+          const result = await this.external.getAtmosphereBacklinksByActor(
+            batch,
+            ctx.viewer,
+            collection,
+          )
+          for (const target of batch) {
+            const interaction = result.backlinks
+              .get(target)
+              ?.find(
+                (uri) =>
+                  recordUriOf(uri, collection) && uriToDid(uri) === ctx.viewer,
+              )
+            interactions.set(
+              target,
+              interaction ?? (result.truncated ? null : false),
+            )
+          }
+        } catch (err) {
+          hydrationMetrics.partial = true
+          hydrationLogger.warn(
+            { err, collection },
+            'failed to hydrate external record viewer state',
+          )
+        }
+      }
+    })
 
     let externalRecordBacklinks: ExternalRecordBacklinks | undefined
     let externalRecordBacklinkCounts: ExternalRecordBacklinkCounts | undefined
@@ -1330,6 +1544,7 @@ export class Hydrator {
         this.external
           .getAtmosphereBacklinkCounts([...targets.keys()])
           .catch((err) => {
+            hydrationMetrics.partial = true
             hydrationLogger.warn(
               { err },
               'failed to hydrate external record backlink counts',
@@ -1340,7 +1555,7 @@ export class Hydrator {
           // @NOTE Bound fan-out as well as each sample; counts are independent.
           for (const batch of chunkArray(
             queries,
-            ExternalHydrator.MAX_BACKLINK_FANOUT,
+            MAX_CONCURRENT_BACKLINK_REQUESTS,
           )) {
             await Promise.all(
               batch.map(async ({ uri, collection, limit }) => {
@@ -1354,6 +1569,7 @@ export class Hydrator {
                     { limit },
                   )
                 } catch (err) {
+                  hydrationMetrics.partial = true
                   hydrationLogger.warn(
                     { err, uri, collection },
                     'failed to hydrate external record backlinks',
@@ -1361,9 +1577,11 @@ export class Hydrator {
                   return
                 }
                 const links = page.backlinks
-                  .filter((b) => parseAtUriString(b.uri).success)
+                  .flatMap(({ uri }) => {
+                    const link = recordUriOf(uri, collection)
+                    return link ? [link] : []
+                  })
                   .slice(0, limit)
-                  .map((b) => b.uri)
                 backlinks.set(
                   uri,
                   dedupeStrs([...(backlinks.get(uri) ?? []), ...links]),
@@ -1373,41 +1591,45 @@ export class Hydrator {
             )
           }
         })(),
+        ...viewerLookups,
       ])
       externalRecordBacklinks = backlinks
       externalRecordBacklinkCounts = counts
+    } else {
+      await Promise.all(viewerLookups)
     }
 
     const newUris = [...discoveredUris].filter(
       (uri) => !seenRecordKeys.has(genericRecordKey({ uri })),
     )
     let nested: HydrationState = {}
-    if (
-      newUris.length &&
-      hydrationPass >= ExternalHydrator.MAX_EXTERNAL_HYDRATION_PASSES
-    ) {
+    if (newUris.length && hydrationPass >= MAX_EXTERNAL_HYDRATION_PASSES) {
       // Keep the partial state. Skipped URIs are not marked seen: they were
       // never fetched.
       hydrationMetrics.capped = true
       hydrationLogger.warn(
         {
           hydrationPass,
-          maxPasses: ExternalHydrator.MAX_EXTERNAL_HYDRATION_PASSES,
+          maxPasses: MAX_EXTERNAL_HYDRATION_PASSES,
           skipped: newUris.length,
         },
         'external hydration pass limit reached, skipping dependencies',
       )
     } else if (newUris.length) {
       try {
-        nested = await this.hydrateEmbedExternalViewFromUris(
-          newUris,
-          ctx,
+        nested = await this.hydrateEmbedExternalViewFromUris(newUris, ctx, {
+          hydration,
           seenRecordKeys,
-          hydrationPass + 1,
+          hydrationPass: hydrationPass + 1,
           hydrationMetrics,
-        )
+          publicationSubscriptions,
+          recordLikes,
+          knownInteractors: !!knownInteractorsCache,
+          knownInteractorsCache,
+        })
       } catch (err) {
         // Skip the whole batch; partial child state could miss moderation.
+        hydrationMetrics.partial = true
         hydrationLogger.warn(
           { err, hydrationPass, skipped: newUris.length },
           'failed to hydrate external view dependencies',
@@ -1415,10 +1637,106 @@ export class Hydrator {
       }
     }
 
-    return mergeStates(
-      { ctx, externalRecordBacklinks, externalRecordBacklinkCounts },
+    return mergeManyStates(
+      {
+        ctx,
+        externalRecordBacklinks,
+        externalRecordBacklinkCounts,
+        externalPublicationSubscriptions: publicationSubscriptions,
+        externalRecordLikes: recordLikes,
+        externalKnownInteractors: knownInteractorsCache,
+      },
+      await knownInteractorsPromise,
       nested,
     )
+  }
+
+  private async hydrateExternalKnownInteractors(
+    subjects: { uris: Set<AtUriString>; collection: NsidString }[],
+    ctx: HydrateCtx,
+    cache: ExternalKnownInteractors | undefined,
+    hydrationMetrics: ExternalHydrationTracker,
+  ): Promise<HydrationState> {
+    if (!ctx.viewer || !cache) return {}
+    const viewer = ctx.viewer
+    const found: ExternalKnownInteractors = new HydrationMap()
+    await Promise.all(
+      subjects.map(async ({ uris, collection }) => {
+        const uncached = [...uris].filter((uri) => !cache.has(uri))
+        // @NOTE Reserve unknown outcomes before awaiting, including failures.
+        for (const uri of uncached) cache.set(uri, null)
+        for (const batch of chunkArray(
+          uncached,
+          ExternalHydrator.MAX_BACKLINK_COUNT_TARGETS_PER_REQUEST,
+        )) {
+          try {
+            const results = await this.external.getKnownInteractors(
+              batch,
+              viewer,
+              collection,
+            )
+            if (!results) {
+              // TODO: Restore once the dataplane lookup is implemented.
+              // hydrationMetrics.partial = true
+              continue
+            }
+            for (const uri of batch) {
+              const result = results.get(uri)
+              if (
+                !result ||
+                !Number.isSafeInteger(result.count) ||
+                result.count < 0
+              ) {
+                hydrationMetrics.partial = true
+                continue
+              }
+              found.set(uri, {
+                count: result.count,
+                actors: dedupeStrs(result.actors)
+                  .filter((did) => did !== viewer)
+                  .slice(0, 3),
+              })
+            }
+          } catch (err) {
+            hydrationMetrics.partial = true
+            hydrationLogger.warn(
+              { err, collection },
+              'failed to hydrate external known interactors',
+            )
+          }
+        }
+      }),
+    )
+
+    const dids = new Set<DidString>()
+    const relationships = new Map<DidString, DidString[]>()
+    for (const [uri, result] of found) {
+      if (!result) continue
+      result.actors.forEach((did) => dids.add(did))
+      const owner = uriToDid(uri)
+      relationships.set(
+        owner,
+        dedupeStrs([...(relationships.get(owner) ?? []), ...result.actors]),
+      )
+    }
+    try {
+      const [profiles, bidirectionalBlocks] = dids.size
+        ? await Promise.all([
+            this.hydrateProfilesBasic([...dids], ctx),
+            this.hydrateBidirectionalBlocks(relationships, ctx),
+          ])
+        : [{}, undefined]
+      // @NOTE Publish only after profile and block hydration both succeed.
+      cache.merge(found)
+      return { ...profiles, bidirectionalBlocks }
+    } catch (err) {
+      hydrationMetrics.partial = true
+      hydrationLogger.warn(
+        { err },
+        'failed to hydrate external known interactor profiles',
+      )
+      return {}
+    }
   }
 
   // app.bsky.feed.defs#threadViewPost
@@ -1759,11 +2077,19 @@ export class Hydrator {
       }
     }
     const starterPackUris = new Set<AtUriString>()
-    follows.forEach((follow) => {
-      if (!follow) return
-      const starterPackUri = getStarterPackUriFromFollow(follow.record)
+    for (const notif of notifs) {
+      // Skip other notification types; this loop collects starter-pack attribution for follows and follow-backs.
+      if (
+        notif.reason !== NOTIFICATION_REASON.FOLLOW &&
+        notif.reason !== NOTIFICATION_REASON.FOLLOW_BACK
+      ) {
+        continue
+      }
+      const starterPackUri = getStarterPackUriFromNotification(
+        notif.reasonSubject,
+      )
       if (starterPackUri) starterPackUris.add(starterPackUri)
-    })
+    }
     const [threadgates, starterPackState] = await Promise.all([
       this.feed.getThreadgatesForPosts([...viewerRootPostUris.values()]),
       starterPackUris.size
@@ -1824,6 +2150,14 @@ export class Hydrator {
         case NOTIFICATION_REASON.STARTERPACK_JOINED:
           starterPackUris.add(notif.reasonSubject)
           break
+        case NOTIFICATION_REASON.FOLLOW:
+        case NOTIFICATION_REASON.FOLLOW_BACK: {
+          const starterPackUri = getStarterPackUriFromNotification(
+            notif.reasonSubject,
+          )
+          if (starterPackUri) starterPackUris.add(starterPackUri)
+          break
+        }
       }
     }
     const [posts, likes, reposts, follows, labels, profileState] =
@@ -1850,17 +2184,16 @@ export class Hydrator {
       const parentUri = post?.record.reply?.parent.uri
       if (parentUri) postUris.add(parentUri)
     })
-    follows.forEach((follow) => {
-      const starterPackUri =
-        follow && getStarterPackUriFromFollow(follow.record)
-      if (starterPackUri) starterPackUris.add(starterPackUri)
-    })
-
     const [postState, feedGenState, starterPackState] = await Promise.all([
       this.hydratePosts(
-        [...postUris].map((uri) => ({ uri })),
+        [...postUris]
+          .filter(
+            (uri) => new AtUri(uri).collection === app.bsky.feed.post.$type,
+          )
+          .map((uri) => ({ uri })),
         ctx,
         { posts },
+        { skipReplyBlocks: true },
       ),
       this.hydrateFeedGens([...feedGenUris], ctx),
       this.hydrateStarterPacksBasic([...starterPackUris], ctx),
@@ -2193,6 +2526,7 @@ export class Hydrator {
       includeDebugField,
       // create default anonymous scope
       features: vals.features || this.config.featureGatesClient.scope({}),
+      xrpcEndpoint: vals.xrpcEndpoint,
     })
   }
 
@@ -2203,12 +2537,6 @@ export class Hydrator {
     uri.hostname = did
     return uri.toString()
   }
-}
-
-// service refs may look like "did:plc:example#service_id". we want to extract the did part "did:plc:example".
-const serviceRefToDid = (serviceRef: string) => {
-  const idx = serviceRef.indexOf('#')
-  return (idx !== -1 ? serviceRef.slice(0, idx) : serviceRef) as DidString
 }
 
 const listUrisFromProfileViewer = (
@@ -2301,55 +2629,6 @@ const nestedRecordUris = (post: Post['record']): AtUriString[] => {
   return uris
 }
 
-/**
- * Returns every strongRef the post embedded as `external.associatedRefs`,
- * regardless of collection. Callers are responsible for filtering to NSIDs
- * they care about.
- */
-const externalAssociatedRefs = (
-  post: Post['record'],
-): { uri: AtUriString; cid: string }[] => {
-  const embed = post?.embed
-  if (!embed) return []
-  if (isExternalEmbedType(embed)) {
-    return embed.external.associatedRefs ?? []
-  }
-  if (isRecordWithMediaType(embed) && isExternalEmbedType(embed.media)) {
-    return embed.media.external.associatedRefs ?? []
-  }
-  return []
-}
-
-/**
- * Collects standard.site refs across all post layers, deduped by `uri+cid` so
- * the dataplane batch is minimal even if multiple posts in the layer reference
- * the same exact version of an SS record. The same `${uri}@${cid}` keys are
- * what `getSiteStandardRecordsByRef` uses on the resulting hydration maps,
- * which lets `lookupAssociatedSiteStandardRecords` do an O(1) version-exact
- * lookup at view time.
- */
-const siteStandardRefsFromPosts = (...postLayers: Posts[]): ItemRef[] => {
-  const seen = new Set<string>()
-  const out: ItemRef[] = []
-  for (const layer of postLayers) {
-    for (const item of layer.values()) {
-      if (!item) continue
-      for (const ref of externalAssociatedRefs(item.record)) {
-        if (
-          !new AtUri(ref.uri).collection.startsWith(SITE_STANDARD_NSID_PREFIX)
-        ) {
-          continue
-        }
-        const key = `${ref.uri}@${ref.cid}`
-        if (seen.has(key)) continue
-        seen.add(key)
-        out.push({ uri: ref.uri, cid: ref.cid })
-      }
-    }
-  }
-  return out
-}
-
 const getListUrisFromThreadgates = (gates: Threadgates): AtUriString[] => {
   const uris: AtUriString[] = []
   for (const gate of gates.values()) {
@@ -2416,6 +2695,7 @@ export const mergeStates = (
     profileViewers: mergeMaps(stateA.profileViewers, stateB.profileViewers),
     posts: mergeMaps(stateA.posts, stateB.posts),
     postAggs: mergeMaps(stateA.postAggs, stateB.postAggs),
+    postViewCounts: mergeMaps(stateA.postViewCounts, stateB.postViewCounts),
     postViewers: mergeMaps(stateA.postViewers, stateB.postViewers),
     threadContexts: mergeMaps(stateA.threadContexts, stateB.threadContexts),
     postBlocks: mergeMaps(stateA.postBlocks, stateB.postBlocks),
@@ -2473,13 +2753,17 @@ export const mergeStates = (
       stateA.externalRecordBacklinkCounts,
       stateB.externalRecordBacklinkCounts,
     ),
-    siteStandardDocuments: mergeMaps(
-      stateA.siteStandardDocuments,
-      stateB.siteStandardDocuments,
+    externalKnownInteractors: mergeMaps(
+      stateA.externalKnownInteractors,
+      stateB.externalKnownInteractors,
     ),
-    siteStandardPublications: mergeMaps(
-      stateA.siteStandardPublications,
-      stateB.siteStandardPublications,
+    externalRecordLikes: mergeMaps(
+      stateA.externalRecordLikes,
+      stateB.externalRecordLikes,
+    ),
+    externalPublicationSubscriptions: mergeMaps(
+      stateA.externalPublicationSubscriptions,
+      stateB.externalPublicationSubscriptions,
     ),
   }
 }
@@ -2497,75 +2781,6 @@ const actionTakedownLabels = (
     if (labels.get(key)?.isTakendown) {
       hydrationMap.set(key, null)
     }
-  }
-}
-
-/**
- * The URI when an externally authored reference is a complete DID-based
- * record URI in `collection`, with a record key and no fragment.
- */
-const recordUriOf = (
-  value: string,
-  collection: NsidString,
-): AtUriString | undefined => {
-  const parsed = parseAtUriString(value)
-  return parsed.success &&
-    isDidString(parsed.value.authority) &&
-    parsed.value.collection === collection &&
-    parsed.value.rkey &&
-    !parsed.value.hash
-    ? (value as AtUriString)
-    : undefined
-}
-
-/**
- * Apply takedown labels to the site.standard hydration maps. Per-record
- * takedowns null any entry whose subject URI is taken down; pair takedowns
- * propagate that null across doc/publication pairs so we never render half
- * of a moderated embed. Pairs are discovered via `doc.record.site`; orphan
- * docs and orphan publications are subject only to the per-record sweep.
- */
-const actionSiteStandardTakedownLabels = (
-  documents: SiteStandardDocuments,
-  publications: SiteStandardPublications,
-  labels: Labels,
-) => {
-  // Pairings have to be captured before nulling — the doc record carries
-  // the publication URI in its `site` field, and we lose it once we null.
-  const pairings: { docKey: ExactRecordKey; pubKey: ExactRecordKey }[] = []
-  if (documents.size > 0 && publications.size > 0) {
-    const pubKeysByUri = new Map<string, ExactRecordKey[]>()
-    for (const key of publications.keys()) {
-      const { uri } = parseGenericRecordKey(key)
-      const list = pubKeysByUri.get(uri)
-      if (list) list.push(key)
-      else pubKeysByUri.set(uri, [key])
-    }
-    for (const [docKey, doc] of documents) {
-      const site = doc?.record.site
-      if (!site || !site.startsWith('at://')) continue
-      for (const pubKey of pubKeysByUri.get(site) ?? []) {
-        pairings.push({ docKey, pubKey })
-      }
-    }
-  }
-
-  // Per-record takedowns: null any entry whose subject URI is taken down.
-  for (const key of documents.keys()) {
-    const { uri } = parseGenericRecordKey(key)
-    if (labels.get(uri)?.isTakendown) documents.set(key, null)
-  }
-  for (const key of publications.keys()) {
-    const { uri } = parseGenericRecordKey(key)
-    if (labels.get(uri)?.isTakendown) publications.set(key, null)
-  }
-
-  // Pair takedowns: if exactly one side of a pair was nulled above, mirror.
-  for (const { docKey, pubKey } of pairings) {
-    const doc = documents.get(docKey)
-    const pub = publications.get(pubKey)
-    if (doc === null && pub !== null) publications.set(pubKey, null)
-    if (pub === null && doc !== null) documents.set(docKey, null)
   }
 }
 

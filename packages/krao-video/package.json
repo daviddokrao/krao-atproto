@@ -34,7 +34,12 @@
     "vitest": "^4.1.10"
   },
   "scripts": {
-    "codegen:lex": "lex build --clear --indexFile --lexicons ../../lexicons --include app.bsky.video.defs app.bsky.video.getUploadLimits app.bsky.video.getJobStatus app.bsky.video.startUpload app.bsky.video.uploadPart app.bsky.video.finishUpload app.bsky.video.getUploadStatus app.bsky.video.abortUpload com.atproto.repo.uploadBlob",
+    "lex:build": "lex build --clear --indexFile",
+    "lex:install": "lex install",
+    "postlex:install": "pnpm run lex:build",
+    "lex:update": "lex update",
+    "postlex:update": "pnpm run lex:build",
+    "codegen:lex": "pnpm run lex:install --ci",
     "prebuild": "pnpm run '/^(codegen:.+)$/'",
     "build": "tsc --build tsconfig.build.json",
     "start": "node --enable-source-maps dist/bin.js",

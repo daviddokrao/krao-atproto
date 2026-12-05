@@ -18,6 +18,7 @@ message Record {
   google.protobuf.Timestamp sorted_at = 7;
   string takedown_ref = 8;
   repeated string tags = 9;
+  google.protobuf.Timestamp edited_at = 10;
 }
 
 message GetBlockRecordsRequest {
@@ -102,6 +103,28 @@ message GetPostRecordsResponse {
   // Complete canonical OP threads for roots represented by the requested
   // posts. AppView derives each post's index and count from these chains.
   repeated OpThread op_threads = 3;
+}
+
+message PostVersion {
+  Record record = 1;
+  // Zero is the original record. Each accepted edit increments the version.
+  int32 version = 2;
+  // Current net interactions whose strong reference uses this version's CID.
+  // Present only when the request includes interaction counts. Repeated CIDs
+  // have identical counts across their version entries.
+  PostInteractionCounts interaction_counts = 3;
+}
+
+message GetPostVersionsRequest {
+  // One app.bsky.feed.post record URI.
+  string uri = 1;
+  bool include_interaction_counts = 2;
+}
+
+message GetPostVersionsResponse {
+  // Accepted versions, newest first. An unedited post has one entry. Empty
+  // means the post is missing or deleted.
+  repeated PostVersion versions = 1;
 }
 
 message OpThread {
@@ -415,6 +438,14 @@ message GetInteractionCountsResponse {
   repeated int32 bookmarks = 5;
 }
 
+message PostInteractionCounts {
+  int32 likes = 1;
+  int32 reposts = 2;
+  int32 replies = 3;
+  int32 quotes = 4;
+  int32 bookmarks = 5;
+}
+
 message GetCountsForUsersRequest {
   repeated string dids = 1;
 }
@@ -454,6 +485,50 @@ message GetNewUserCountForRangeRequest {
 
 message GetNewUserCountForRangeResponse {
   int32 count = 1;
+}
+
+//
+// Feature Store
+//
+
+enum FeatureStore {
+  FEATURE_STORE_UNSPECIFIED = 0; // should throw an error (no default value)
+  FEATURE_STORE_AUTHOR = 1;
+  FEATURE_STORE_VIEWER = 2;
+  FEATURE_STORE_POST = 3;
+  FEATURE_STORE_CANDIDATE_GENERATOR = 4;
+  FEATURE_STORE_ATMOSPHERE_RECORD = 5;
+}
+
+message Feature {
+  string key = 1;
+  oneof value {
+    bool bool_val = 2;
+    string string_val = 3;
+    float float_val = 4;
+    sint32 sint_val = 5;
+    string json_val = 6;
+    sint64 sint64_val = 7;
+  }
+}
+
+message FeatureRequest {
+  string uid = 1;
+  repeated string keys = 2; // required, empty value throws an error
+}
+
+message GetFeaturesRequest {
+  FeatureStore store = 1;
+  repeated FeatureRequest requests = 2;
+}
+
+message FeatureResponse {
+  string uid = 1;
+  repeated Feature features = 2;
+}
+
+message GetFeaturesResponse {
+  repeated FeatureResponse entities = 1;
 }
 
 //
@@ -1440,6 +1515,37 @@ message GetLabelsResponse {
 }
 
 //
+// Tags
+//
+
+message Tag {
+  string subject = 1;
+  string issuer = 2; // DID of the moderator or service that created the event.
+  string value = 3;
+  google.protobuf.Timestamp indexed_at = 4; // Time Atlantis stored the tag.
+  TagEvent event = 5; // Ozone event metadata; absent for ordinary tag writes.
+  google.protobuf.Timestamp expires_at = 6; // absent means permanent
+  bool removed = 7; // Removal retained to ignore older events.
+}
+
+message GetTagsForSubjectsRequest {
+  repeated string subjects = 1;
+  repeated string sources = 2; // Ozone service DIDs; empty selects all sources.
+}
+
+message GetTagsForSubjectsResponse {
+  repeated Tag tags = 1;
+}
+
+// Ozone event that added or removed a tag.
+message TagEvent {
+  string source = 1; // Ozone service DID.
+  int64 event_id = 2; // Ozone moderation event ID.
+  google.protobuf.Timestamp created_at = 3; // Time Ozone created the event.
+  string cid = 4; // Subject record CID; empty for account tags.
+}
+
+//
 // Starter packs
 //
 
@@ -1782,6 +1888,7 @@ service Service {
   rpc GetListItemRecords(GetListItemRecordsRequest) returns (GetListItemRecordsResponse);
   rpc GetListRecords(GetListRecordsRequest) returns (GetListRecordsResponse);
   rpc GetPostRecords(GetPostRecordsRequest) returns (GetPostRecordsResponse);
+  rpc GetPostVersions(GetPostVersionsRequest) returns (GetPostVersionsResponse);
   rpc GetProfileRecords(GetProfileRecordsRequest) returns (GetProfileRecordsResponse);
   rpc GetActorChatDeclarationRecords(GetActorChatDeclarationRecordsRequest) returns (GetActorChatDeclarationRecordsResponse);
   rpc GetNotificationDeclarationRecords(GetNotificationDeclarationRecordsRequest) returns (GetNotificationDeclarationRecordsResponse);
@@ -1833,6 +1940,9 @@ service Service {
   rpc GetStarterPackCounts(GetStarterPackCountsRequest) returns (GetStarterPackCountsResponse);
   rpc GetListCounts(GetListCountsRequest) returns (GetListCountsResponse);
   rpc GetNewUserCountForRange(GetNewUserCountForRangeRequest) returns (GetNewUserCountForRangeResponse);
+
+  // Feature Store
+  rpc GetFeatures(GetFeaturesRequest) returns (GetFeaturesResponse);
 
   // Profile
   rpc GetActors(GetActorsRequest) returns (GetActorsResponse);
@@ -1916,6 +2026,9 @@ service Service {
 
   // Starter packs
   rpc GetActorStarterPacks(GetActorStarterPacksRequest) returns (GetActorStarterPacksResponse);
+
+  // Tags
+  rpc GetTagsForSubjects(GetTagsForSubjectsRequest) returns (GetTagsForSubjectsResponse);
 
   // Sync
   rpc GetLatestRev(GetLatestRevRequest) returns (GetLatestRevResponse);

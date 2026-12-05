@@ -1,10 +1,9 @@
-import type * as http from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { describe, expect, test } from 'vitest'
 import { byteIterableToStream } from '@atproto/common'
 import type { LexiconDoc } from '@atproto/lexicon'
 import { XrpcClient } from '@atproto/xrpc'
 import * as xrpcServer from '../src/index.js'
-import { closeServer, createServer } from './_util.js'
+import { serveFixture } from './_fixtures.js'
 
 const LEXICONS: LexiconDoc[] = [
   {
@@ -17,6 +16,8 @@ const LEXICONS: LexiconDoc[] = [
           type: 'params',
           properties: {
             shouldErr: { type: 'boolean' },
+            closeListeners: { type: 'integer' },
+            maxListeners: { type: 'integer' },
           },
         },
         output: {
@@ -27,35 +28,57 @@ const LEXICONS: LexiconDoc[] = [
   },
 ]
 
+// Set by the server when a response is about to exceed its 'close' listener limit.
+let closeListenersExceeded = false
+
+const it = test
+  .extend(
+    'url',
+    { scope: 'file' },
+    serveFixture(() => {
+      const server = xrpcServer.createServer(LEXICONS)
+      server.method('io.example.readableStream', async (ctx) => {
+        // Stand-ins for middleware listeners (logging, tracing)
+        for (let i = 0; i < Number(ctx.params.closeListeners ?? 0); i++) {
+          ctx.res.on('close', () => {})
+        }
+        if (ctx.params.maxListeners !== undefined) {
+          ctx.res.setMaxListeners(Number(ctx.params.maxListeners))
+        }
+        ctx.res.on('newListener', (event) => {
+          const max = ctx.res.getMaxListeners()
+          if (
+            event === 'close' &&
+            max > 0 &&
+            ctx.res.listenerCount('close') >= max
+          ) {
+            closeListenersExceeded = true
+          }
+        })
+        async function* iter(): AsyncIterable<Uint8Array> {
+          for (let i = 0; i < 5; i++) {
+            yield new Uint8Array([i])
+          }
+          if (ctx.params.shouldErr) {
+            throw new Error('error')
+          }
+        }
+        return {
+          encoding: 'application/vnd.ipld.car',
+          body: byteIterableToStream(iter()),
+        }
+      })
+      return server
+    }),
+  )
+  .extend(
+    'client',
+    { scope: 'file' },
+    ({ url }) => new XrpcClient(url, LEXICONS),
+  )
+
 describe('Responses', () => {
-  let s: http.Server
-  const server = xrpcServer.createServer(LEXICONS)
-  server.method('io.example.readableStream', async (ctx) => {
-    async function* iter(): AsyncIterable<Uint8Array> {
-      for (let i = 0; i < 5; i++) {
-        yield new Uint8Array([i])
-      }
-      if (ctx.params.shouldErr) {
-        throw new Error('error')
-      }
-    }
-    return {
-      encoding: 'application/vnd.ipld.car',
-      body: byteIterableToStream(iter()),
-    }
-  })
-
-  let client: XrpcClient
-  beforeAll(async () => {
-    s = await createServer(server)
-    const { port } = s.address() as AddressInfo
-    client = new XrpcClient(`http://localhost:${port}`, LEXICONS)
-  })
-  afterAll(async () => {
-    await closeServer(s)
-  })
-
-  it('returns readable streams of bytes', async () => {
+  it('returns readable streams of bytes', async ({ client }) => {
     const res = await client.call('io.example.readableStream', {
       shouldErr: false,
     })
@@ -63,10 +86,23 @@ describe('Responses', () => {
     expect(res.data).toEqual(expected)
   })
 
-  it('handles errs on readable streams of bytes', async () => {
+  it('handles errs on readable streams of bytes', async ({ client }) => {
     const attempt = client.call('io.example.readableStream', {
       shouldErr: true,
     })
     await expect(attempt).rejects.toThrow()
+  })
+
+  it('streams without exceeding the listener limit', async ({ client }) => {
+    await client.call('io.example.readableStream', { closeListeners: 3 })
+    expect(closeListenersExceeded).toBe(false)
+  })
+
+  it('leaves an unlimited listener limit unlimited', async ({ client }) => {
+    await client.call('io.example.readableStream', {
+      closeListeners: 3,
+      maxListeners: 0,
+    })
+    expect(closeListenersExceeded).toBe(false)
   })
 })

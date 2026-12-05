@@ -1,9 +1,10 @@
 import assert from 'node:assert'
 import * as plc from '@did-plc/lib'
 import type express from 'express'
+import type { Registry } from 'prom-client'
 import { type Keypair, Secp256k1Keypair } from '@atproto/crypto'
 import { type DidCache, IdResolver, MemoryCache } from '@atproto/identity'
-import { Client } from '@atproto/lex'
+import { Client } from '@atproto/lex-client'
 import { createServiceAuthHeaders } from '@atproto/xrpc-server'
 import { AssignmentService } from './assignment/index.js'
 import { AuthVerifier } from './auth-verifier.js'
@@ -105,6 +106,7 @@ export class AppContext {
     cfg: OzoneConfig,
     secrets: OzoneSecrets,
     overrides?: Partial<AppContextOptions>,
+    register?: Registry,
   ): Promise<AppContext> {
     const db = new Database({
       url: cfg.db.postgresUrl,
@@ -132,6 +134,11 @@ export class AppContext {
     const didCache = new MemoryCache(
       cfg.identity.cacheStaleTTL,
       cfg.identity.cacheMaxTTL,
+      {
+        maxEntries: cfg.identity.cacheMaxEntries,
+        maxBytes: cfg.identity.cacheMaxBytes,
+        maxDocBytes: cfg.identity.cacheMaxDocBytes,
+      },
     )
     const idResolver = new IdResolver({
       plcUrl: cfg.identity.plcUrl,
@@ -168,7 +175,7 @@ export class AppContext {
       cfg.appview.did,
       createAuthHeaders,
     )
-    const queueService = QueueService.creator()
+    const queueService = QueueService.creator(cfg.service.did)
     const reportStatsService = ReportStatsService.creator()
     const setService = SetService.creator()
     const settingService = SettingService.creator()
@@ -178,6 +185,7 @@ export class AppContext {
     const moderationServiceProfile = ModerationServiceProfile.creator(
       cfg,
       appviewClient,
+      register,
     )
     const modService = ModerationService.creator(
       signingKey,

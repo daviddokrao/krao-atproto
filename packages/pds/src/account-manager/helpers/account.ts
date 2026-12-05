@@ -6,9 +6,10 @@ import {
   type HandleString,
   currentDatetimeString,
   isDidIdentifier,
-} from '@atproto/lex'
+} from '@atproto/lex-schema'
 import { isErrUniqueViolation, notSoftDeletedClause } from '../../db/index.js'
 import type { com } from '../../lexicons/index.js'
+import { trackStats } from '../../spaces-migration/progress.js'
 import type { AccountDb, ActorEntry } from '../db/index.js'
 
 export class UserAlreadyExistsError extends Error {
@@ -65,6 +66,7 @@ export const selectAccountQB = (db: AccountDb, flags?: AvailabilityFlags) => {
       'actor.takedownRef',
       'actor.deactivatedAt',
       'actor.deleteAfter',
+      'actor.kemKeyState',
       'account.email',
       'account.emailConfirmedAt',
       'account.invitesDisabled',
@@ -82,7 +84,13 @@ export const getAccount = async (
       if (isDidIdentifier(handleOrDid)) {
         return eb('actor.did', '=', handleOrDid)
       } else {
-        return eb('actor.handle', '=', handleOrDid)
+        // Handles are indexed only as lower("handle"): comparing the bare
+        // column scans every actor.
+        return eb(
+          eb.fn('lower', ['actor.handle']),
+          '=',
+          handleOrDid.toLowerCase(),
+        )
       }
     })
     .executeTakeFirst()
@@ -116,8 +124,23 @@ export const getAccountByEmail = async (
   email: string,
   flags?: AvailabilityFlags,
 ): Promise<ActorAccount | null> => {
+  // Emails are indexed only as lower("email"), like handles. Filtering the
+  // left join on that expression still walks every actor, so find the DID
+  // through the index first.
   const found = await selectAccountQB(db, flags)
-    .where('email', '=', email.toLowerCase())
+    .where((eb) =>
+      eb(
+        'actor.did',
+        'in',
+        db.db
+          .selectFrom('account')
+          .select('account.did')
+          .where((eb2) =>
+            eb2(eb2.fn('lower', ['account.email']), '=', email.toLowerCase()),
+          )
+          .$narrowType<{ did: DidString }>(),
+      ),
+    )
     .executeTakeFirst()
   return found || null
 }
@@ -199,9 +222,10 @@ export const deleteAccount = async (
   await db.executeWithRetry(
     db.db.deleteFrom('account').where('account.did', '=', did),
   )
-  await db.executeWithRetry(
-    db.db.deleteFrom('actor').where('actor.did', '=', did),
-  )
+  await trackStats(db, [did], async (txn) => {
+    await txn.db.deleteFrom('spaces_migration').where('did', '=', did).execute()
+    await txn.db.deleteFrom('actor').where('actor.did', '=', did).execute()
+  })
   // A Krao sign-up not yet reported (eg a failed account creation)
   await db.executeWithRetry(
     db.db
@@ -228,7 +252,9 @@ export const updateHandle = async (
           exists(
             db.db
               .selectFrom('actor')
-              .where('handle', '=', handle)
+              .where((eb) =>
+                eb(eb.fn('lower', ['handle']), '=', handle.toLowerCase()),
+              )
               .where('did', '!=', did)
               .selectAll(),
           ),
