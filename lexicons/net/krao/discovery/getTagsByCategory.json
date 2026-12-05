@@ -1,0 +1,61 @@
+{
+  "lexicon": 1,
+  "id": "net.krao.discovery.getTagsByCategory",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Hashtags of a category, most used in posts this week first. Hashtags nobody used this week are not listed, and neither are spam hashtags (the spam category is always empty).",
+      "parameters": {
+        "type": "params",
+        "required": ["category"],
+        "properties": {
+          "category": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "A category id of getTagCategories."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "cursor": { "type": "string" }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["tags"],
+          "properties": {
+            "tags": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "#tagView" }
+            },
+            "cursor": { "type": "string" }
+          }
+        }
+      },
+      "errors": [
+        { "name": "UnknownCategory", "description": "Not a category id." }
+      ]
+    },
+    "tagView": {
+      "type": "object",
+      "required": ["tag", "postCount", "category"],
+      "properties": {
+        "tag": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Lowercase, without #."
+        },
+        "postCount": {
+          "type": "integer",
+          "description": "Posts using the hashtag in the last 7 days."
+        },
+        "category": { "type": "string", "maxLength": 32 }
+      }
+    }
+  }
+}

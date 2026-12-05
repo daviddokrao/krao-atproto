@@ -69,6 +69,31 @@
         "reason": { "type": "string", "maxLength": 300 },
         "addedAt": { "type": "string", "format": "datetime" }
       }
+    },
+    "tagCategoryView": {
+      "type": "object",
+      "required": ["tag", "category", "confidence", "source", "classifiedAt"],
+      "properties": {
+        "tag": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 32 },
+        "confidence": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Percent; 100 for admin categories."
+        },
+        "source": {
+          "type": "string",
+          "knownValues": ["ai", "admin"],
+          "description": "ai: classified by the AI model; admin: set by a Krao admin (wins over the AI)."
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The AI model, for ai categories."
+        },
+        "classifiedAt": { "type": "string", "format": "datetime" }
+      }
     }
   }
 }

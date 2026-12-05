@@ -4,7 +4,11 @@ import path from 'node:path'
 import { Client as PlcClient } from '@did-plc/lib'
 import { webUrl } from '@krao/brand'
 import { KraoChat } from '@krao/chat'
-import { KraoIndexer } from '@krao/indexer'
+import {
+  KraoIndexer,
+  aiProviderFromEnv,
+  createTagClassifier,
+} from '@krao/indexer'
 import { KraoPlcMirror } from '@krao/plc-mirror'
 import { KraoPush } from '@krao/push'
 import { KraoRewards, LogSmsProvider } from '@krao/rewards'
@@ -222,6 +226,14 @@ const run = async () => {
     },
     // Impersonation checks label and report in the dev-env Ozone (M35)
     ozone: { url: network.ozone.url, adminPassword: ADMIN_PASSWORD },
+    // AI hashtag categories (M36) with the fake classifier: no key needed.
+    // KRAO_AI_PROVIDER=anthropic (and ANTHROPIC_API_KEY) tries the real one.
+    ai: {
+      classifier: createTagClassifier(aiProviderFromEnv(process.env, 'fake')),
+      // Rounds every few seconds, and every hashtag counts
+      intervalMs: 3_000,
+      minPosts: 1,
+    },
     trustedVerifierDids: (process.env.KRAO_TRUSTED_VERIFIER_DIDS ?? '')
       .split(',')
       .map((did) => did.trim())

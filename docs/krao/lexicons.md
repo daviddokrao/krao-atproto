@@ -19,6 +19,7 @@ Mini App developers: see [miniapps.md](./miniapps.md).
 - **net.krao.chain**: [`defs`](#netkraochaindefs)
 - **net.krao.community**: [`approval`](#netkraocommunityapproval), [`ban`](#netkraocommunityban), [`defs`](#netkraocommunitydefs), [`getCommunity`](#netkraocommunitygetcommunity), [`getFeed`](#netkraocommunitygetfeed), [`getMembers`](#netkraocommunitygetmembers), [`getPendingMembers`](#netkraocommunitygetpendingmembers), [`hide`](#netkraocommunityhide), [`listCommunities`](#netkraocommunitylistcommunities), [`listMyCommunities`](#netkraocommunitylistmycommunities), [`membership`](#netkraocommunitymembership), [`moderator`](#netkraocommunitymoderator), [`profile`](#netkraocommunityprofile), [`submission`](#netkraocommunitysubmission)
 - **net.krao.creator**: [`defs`](#netkraocreatordefs), [`getStats`](#netkraocreatorgetstats), [`getTopSupporters`](#netkraocreatorgettopsupporters)
+- **net.krao.discovery**: [`getTagCategories`](#netkraodiscoverygettagcategories), [`getTagsByCategory`](#netkraodiscoverygettagsbycategory)
 - **net.krao.embed**: [`miniapp`](#netkraoembedminiapp)
 - **net.krao.feed**: [`defs`](#netkraofeeddefs), [`getTips`](#netkraofeedgettips), [`getTipTotals`](#netkraofeedgettiptotals), [`tip`](#netkraofeedtip)
 - **net.krao.gate**: [`defs`](#netkraogatedefs), [`getContent`](#netkraogategetcontent), [`getRules`](#netkraogategetrules), [`moderation.getContent`](#netkraogatemoderationgetcontent), [`moderation.listAccessLog`](#netkraogatemoderationlistaccesslog), [`putContent`](#netkraogateputcontent), [`rule`](#netkraogaterule), [`uploadMedia`](#netkraogateuploadmedia)
@@ -33,7 +34,7 @@ Mini App developers: see [miniapps.md](./miniapps.md).
 - **net.krao.push**: [`setLanguage`](#netkraopushsetlanguage)
 - **net.krao.referral**: [`checkCode`](#netkraoreferralcheckcode), [`defs`](#netkraoreferraldefs), [`getOverview`](#netkraoreferralgetoverview), [`listReferrals`](#netkraoreferrallistreferrals)
 - **net.krao.rewards**: [`admin.adjustPoints`](#netkraorewardsadminadjustpoints), [`admin.createCode`](#netkraorewardsadmincreatecode), [`admin.defs`](#netkraorewardsadmindefs), [`admin.listAuditLog`](#netkraorewardsadminlistauditlog), [`admin.listCodes`](#netkraorewardsadminlistcodes), [`admin.listKyc`](#netkraorewardsadminlistkyc), [`admin.listRules`](#netkraorewardsadminlistrules), [`admin.reviewKyc`](#netkraorewardsadminreviewkyc), [`admin.revokePoints`](#netkraorewardsadminrevokepoints), [`admin.updateCode`](#netkraorewardsadminupdatecode), [`admin.upsertRule`](#netkraorewardsadminupsertrule), [`getRoles`](#netkraorewardsgetroles)
-- **net.krao.safety**: [`admin.addDomain`](#netkraosafetyadminadddomain), [`admin.listDomains`](#netkraosafetyadminlistdomains), [`admin.removeDomain`](#netkraosafetyadminremovedomain), [`checkAddresses`](#netkraosafetycheckaddresses), [`checkLinks`](#netkraosafetychecklinks), [`defs`](#netkraosafetydefs)
+- **net.krao.safety**: [`admin.addDomain`](#netkraosafetyadminadddomain), [`admin.listDomains`](#netkraosafetyadminlistdomains), [`admin.listTagCategories`](#netkraosafetyadminlisttagcategories), [`admin.removeDomain`](#netkraosafetyadminremovedomain), [`admin.setTagCategory`](#netkraosafetyadminsettagcategory), [`checkAddresses`](#netkraosafetycheckaddresses), [`checkLinks`](#netkraosafetychecklinks), [`defs`](#netkraosafetydefs)
 - **net.krao.server**: [`createWalletSession`](#netkraoservercreatewalletsession), [`getWalletChallenge`](#netkraoservergetwalletchallenge)
 - **net.krao.token**: [`admin.putToken`](#netkraotokenadminputtoken), [`admin.removeToken`](#netkraotokenadminremovetoken), [`admin.samplePrices`](#netkraotokenadminsampleprices), [`defs`](#netkraotokendefs), [`getFeed`](#netkraotokengetfeed), [`getPriceHistory`](#netkraotokengetpricehistory), [`getToken`](#netkraotokengettoken), [`listTokens`](#netkraotokenlisttokens)
 - **net.krao.wallet**: [`defs`](#netkraowalletdefs), [`inspectSignature`](#netkraowalletinspectsignature), [`simulate`](#netkraowalletsimulate)
@@ -1172,6 +1173,74 @@ The accounts that gave the most to an actor over the last 90 days, through verif
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `supporters` | [`net.krao.creator.defs#supporterView`](#netkraocreatordefs-supporterview)[] | yes |  |
+
+## net.krao.discovery
+
+<a id="netkraodiscoverygettagcategories"></a>
+
+### `net.krao.discovery.getTagCategories`
+
+Type: **query**
+
+The hashtag categories, with their names in Vietnamese and English. Hashtags are sorted into these by AI (and Krao admins), see getTagsByCategory.
+
+**Output** (`application/json`)
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `categories` | [`net.krao.discovery.getTagCategories#category`](#netkraodiscoverygettagcategories-category)[] | yes |  |
+
+<a id="netkraodiscoverygettagcategories-category"></a>
+
+### `net.krao.discovery.getTagCategories#category`
+
+Type: **object**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string | yes |  |
+| `vi` | string | yes |  |
+| `en` | string | yes |  |
+| `listable` | boolean | yes | false for categories that are never listed (spam): getTagsByCategory returns nothing for them. |
+
+<a id="netkraodiscoverygettagsbycategory"></a>
+
+### `net.krao.discovery.getTagsByCategory`
+
+Type: **query**
+
+Hashtags of a category, most used in posts this week first. Hashtags nobody used this week are not listed, and neither are spam hashtags (the spam category is always empty).
+
+**Parameters**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `category` | string | yes | A category id of getTagCategories. |
+| `limit` | integer (≥ 1, ≤ 100, default 25) |  |  |
+| `cursor` | string |  |  |
+
+**Output** (`application/json`)
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tags` | [`net.krao.discovery.getTagsByCategory#tagView`](#netkraodiscoverygettagsbycategory-tagview)[] | yes |  |
+| `cursor` | string |  |  |
+
+**Errors**
+
+- `UnknownCategory`: Not a category id.
+
+<a id="netkraodiscoverygettagsbycategory-tagview"></a>
+
+### `net.krao.discovery.getTagsByCategory#tagView`
+
+Type: **object**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tag` | string | yes | Lowercase, without #. |
+| `postCount` | integer | yes | Posts using the hashtag in the last 7 days. |
+| `category` | string | yes |  |
 
 ## net.krao.embed
 
@@ -2934,6 +3003,31 @@ Unsafe domains, newest first. Safety admins only; requires service auth for the 
 | `domains` | [`net.krao.safety.defs#domainView`](#netkraosafetydefs-domainview)[] | yes |  |
 | `cursor` | string |  |  |
 
+<a id="netkraosafetyadminlisttagcategories"></a>
+
+### `net.krao.safety.admin.listTagCategories`
+
+Type: **query**
+
+Categorized hashtags, newest first. Safety admins only; requires service auth for the indexer.
+
+**Parameters**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `category` | string |  |  |
+| `source` | string (`ai`, `admin`) |  |  |
+| `query` | string |  | Only hashtags containing this text. |
+| `limit` | integer (≥ 1, ≤ 100, default 50) |  |  |
+| `cursor` | string |  |  |
+
+**Output** (`application/json`)
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tags` | [`net.krao.safety.defs#tagCategoryView`](#netkraosafetydefs-tagcategoryview)[] | yes |  |
+| `cursor` | string |  |  |
+
 <a id="netkraosafetyadminremovedomain"></a>
 
 ### `net.krao.safety.admin.removeDomain`
@@ -2953,6 +3047,33 @@ Remove the admin entry (block or allow) of a domain. Entries of the synced list 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `removed` | boolean | yes | Whether an admin entry was removed. |
+
+<a id="netkraosafetyadminsettagcategory"></a>
+
+### `net.krao.safety.admin.setTagCategory`
+
+Type: **procedure**
+
+Set the category of a hashtag by hand (an admin category wins over the AI's and is never changed by it), or clear it (the AI classifies the hashtag again). Logged. Safety admins only; requires service auth for the indexer.
+
+**Input** (`application/json`)
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tag` | string | yes | The hashtag, with or without #; stored lowercase. |
+| `category` | string |  | A category id of net.krao.discovery.getTagCategories. Omit to clear the hashtag's category. |
+
+**Output** (`application/json`)
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tag` | string | yes |  |
+| `view` | [`net.krao.safety.defs#tagCategoryView`](#netkraosafetydefs-tagcategoryview) |  | The hashtag's category now; absent when it was cleared. |
+
+**Errors**
+
+- `UnknownCategory`: Not a category id.
+- `InvalidTag`: Not a hashtag.
 
 <a id="netkraosafetycheckaddresses"></a>
 
@@ -3050,6 +3171,21 @@ Type: **object**
 | `source` | string (`list`, `admin`, `admin_allow`, `seed`) | yes | list: the synced open phishing list; admin: blocked by a Krao admin; admin_allow: allowed by a Krao admin (overrides list and seed entries); seed: built in. |
 | `reason` | string |  |  |
 | `addedAt` | string (datetime) | yes |  |
+
+<a id="netkraosafetydefs-tagcategoryview"></a>
+
+### `net.krao.safety.defs#tagCategoryView`
+
+Type: **object**
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tag` | string | yes |  |
+| `category` | string | yes |  |
+| `confidence` | integer (≥ 0, ≤ 100) | yes | Percent; 100 for admin categories. |
+| `source` | string (`ai`, `admin`) | yes | ai: classified by the AI model; admin: set by a Krao admin (wins over the AI). |
+| `model` | string |  | The AI model, for ai categories. |
+| `classifiedAt` | string (datetime) | yes |  |
 
 ## net.krao.server
 

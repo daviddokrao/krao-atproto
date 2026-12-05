@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { brandDid, brandHost, brandUrl } from '@krao/brand'
+import { alertSenderFromEnv } from './ai/alert.js'
+import { aiProviderFromEnv, createTagClassifier } from './ai/classifier.js'
 import { KraoIndexer } from './index.js'
 
 // Signs gated media URLs: a random secret would break them on every restart
@@ -7,6 +9,9 @@ import { KraoIndexer } from './index.js'
 if ((process.env.KRAO_GATE_MEDIA_SECRET ?? '').length < 32) {
   throw new Error('KRAO_GATE_MEDIA_SECRET is required (at least 32 characters)')
 }
+
+const numberEnv = (name: string) =>
+  process.env[name] ? Number(process.env[name]) : undefined
 
 const indexer = await KraoIndexer.create({
   // Rehearsals and dev only: identity lookups to private hosts over http
@@ -102,6 +107,16 @@ const indexer = await KraoIndexer.create({
     .split(',')
     .map((did) => did.trim())
     .filter(Boolean),
+  // AI hashtag categories (M36): KRAO_AI_PROVIDER = anthropic | fake | off
+  ai: {
+    classifier: createTagClassifier(aiProviderFromEnv(process.env)),
+    intervalMs: numberEnv('KRAO_AI_TAG_INTERVAL_MS'),
+    trendingTop: numberEnv('KRAO_AI_TAG_TRENDING_TOP'),
+    minPosts: numberEnv('KRAO_AI_TAG_MIN_POSTS'),
+    dailyBudgetUsd: numberEnv('KRAO_AI_DAILY_BUDGET_USD'),
+    spamMinConfidence: numberEnv('KRAO_AI_SPAM_MIN_CONFIDENCE'),
+    alert: alertSenderFromEnv(process.env),
+  },
   // Development only: Mini Apps served from http://localhost
   devMode: process.env.KRAO_DEV_MODE === 'true',
   // Krao's PDS (Mini App icons); default: KRAO_FIREHOSE_URL as http

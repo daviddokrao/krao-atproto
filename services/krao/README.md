@@ -192,6 +192,34 @@ at `https://pds.<domain>/xrpc/_health`.
 - **Backup too old:** `docker compose logs backup`; run one by hand (see
   Backups).
 
+## AI hashtag categories
+
+The indexer sorts hashtags into categories (crypto, DeFi, NFT, news, tech,
+entertainment, sports, lifestyle, community, spam, other) so that apps can
+browse by category and trending can hide spam hashtags. It is off until
+`KRAO_AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` are set (see `.env`).
+
+- Every `KRAO_AI_TAG_INTERVAL_MS` (10 minutes) it takes the week's top
+  `KRAO_AI_TAG_TRENDING_TOP` hashtags and those in at least
+  `KRAO_AI_TAG_MIN_POSTS` posts, that have no category (or an AI category
+  older than 30 days), and sends them in batches of 50 with up to 3 public
+  sample posts each. Samples have no author, mention, link, wallet or phone
+  number, and gated posts are never sampled. **This sends data to Anthropic
+  (USA):** have the data transfer assessment and the privacy policy ready
+  before turning it on.
+- Cost: every call is recorded in the indexer's `ai_usage` table (tokens and
+  estimated dollars). Past `KRAO_AI_DAILY_BUDGET_USD` per UTC day it stops
+  and posts one alert to `KRAO_ALERT_WEBHOOK_URL`. A day's estimate:
+  `sqlite3 krao-indexer.sqlite "select day, sum(costUsd) from ai_usage group by day"`.
+- Model: `KRAO_AI_MODEL` (default `claude-opus-5-5`). Haiku costs about 40
+  times less; compare both on real Vietnamese hashtags before choosing.
+- Admins fix mistakes with `net.krao.safety.admin.setTagCategory` (an admin
+  category is never changed by the AI; omit the category to clear it) and
+  review with `net.krao.safety.admin.listTagCategories`. Both need a safety
+  admin and are in the admin log.
+- A bad key stops the worker for 6 hours (look for `Krao AI:` in
+  `docker compose logs indexer`); the dev-env uses `KRAO_AI_PROVIDER=fake`.
+
 ## Rehearsal
 
 `bash services/krao/rehearsal/run.sh` runs this whole stack on one machine

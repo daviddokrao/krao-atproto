@@ -1,0 +1,36 @@
+{
+  "lexicon": 1,
+  "id": "net.krao.discovery.getTagCategories",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The hashtag categories, with their names in Vietnamese and English. Hashtags are sorted into these by AI (and Krao admins), see getTagsByCategory.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["categories"],
+          "properties": {
+            "categories": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "#category" }
+            }
+          }
+        }
+      }
+    },
+    "category": {
+      "type": "object",
+      "required": ["id", "vi", "en", "listable"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 32 },
+        "vi": { "type": "string", "maxLength": 64 },
+        "en": { "type": "string", "maxLength": 64 },
+        "listable": {
+          "type": "boolean",
+          "description": "false for categories that are never listed (spam): getTagsByCategory returns nothing for them."
+        }
+      }
+    }
+  }
+}

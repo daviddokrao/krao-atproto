@@ -49,6 +49,8 @@
     "net.krao.creator.defs",
     "net.krao.creator.getStats",
     "net.krao.creator.getTopSupporters",
+    "net.krao.discovery.getTagCategories",
+    "net.krao.discovery.getTagsByCategory",
     "net.krao.feed.getTipTotals",
     "net.krao.feed.getTips",
     "net.krao.gate.getContent",
@@ -83,7 +85,9 @@
     "net.krao.poll.vote",
     "net.krao.safety.admin.addDomain",
     "net.krao.safety.admin.listDomains",
+    "net.krao.safety.admin.listTagCategories",
     "net.krao.safety.admin.removeDomain",
+    "net.krao.safety.admin.setTagCategory",
     "net.krao.safety.checkAddresses",
     "net.krao.safety.checkLinks",
     "net.krao.safety.defs",
@@ -324,6 +328,14 @@
       "uri": "file://../../lexicons/net/krao/creator/getTopSupporters.json",
       "cid": "bafyreibzllks4sej6on6t3tmy7rb3ayksiufy5vt3yfa6ugmhh5txfxhxa"
     },
+    "net.krao.discovery.getTagCategories": {
+      "uri": "file://../../lexicons/net/krao/discovery/getTagCategories.json",
+      "cid": "bafyreifkko4yggabw5w5brp4kw2vq3w5wqzq5hpnzjg3fhws6xjmey7yt4"
+    },
+    "net.krao.discovery.getTagsByCategory": {
+      "uri": "file://../../lexicons/net/krao/discovery/getTagsByCategory.json",
+      "cid": "bafyreigb7f4tg2exc6qvjrvgi4xfwxuuf6sig322bh75nfd6d3o3qhjtsm"
+    },
     "net.krao.feed.defs": {
       "uri": "file://../../lexicons/net/krao/feed/defs.json",
       "cid": "bafyreihdkdd4gw25ms4a4d3jartsuzsgnhdc4jmn73zwwlqigeikk3xch4"
@@ -468,9 +480,17 @@
       "uri": "file://../../lexicons/net/krao/safety/admin/listDomains.json",
       "cid": "bafyreif7gxldbb7wdpyiffuybch6klv7ol2iblgw2lt2mie4pspvavxx6m"
     },
+    "net.krao.safety.admin.listTagCategories": {
+      "uri": "file://../../lexicons/net/krao/safety/admin/listTagCategories.json",
+      "cid": "bafyreigvi25qhzfg7ysothgt7yfnox25oif4cykhqxsqsbjrx3pt5dxo24"
+    },
     "net.krao.safety.admin.removeDomain": {
       "uri": "file://../../lexicons/net/krao/safety/admin/removeDomain.json",
       "cid": "bafyreihb75qfx6i5ymc5u7b7afr7hbngnwroudetcotza4cro4bjgu5wfm"
+    },
+    "net.krao.safety.admin.setTagCategory": {
+      "uri": "file://../../lexicons/net/krao/safety/admin/setTagCategory.json",
+      "cid": "bafyreibdmfo5nz3mcq56g74zdt6fipnuo4om7dfgwoqezyxsqt6dll5m4y"
     },
     "net.krao.safety.checkAddresses": {
       "uri": "file://../../lexicons/net/krao/safety/checkAddresses.json",
@@ -482,7 +502,7 @@
     },
     "net.krao.safety.defs": {
       "uri": "file://../../lexicons/net/krao/safety/defs.json",
-      "cid": "bafyreifvovkqgbatkiofro2tujr2p2ksexwnuh6kvoqp7qekhayqpgxoq4"
+      "cid": "bafyreib6fjx2wiq2kn6zfqyfe35qpaezridxxtfesrkvpckawoskv3ykzi"
     },
     "net.krao.token.admin.putToken": {
       "uri": "file://../../lexicons/net/krao/token/admin/putToken.json",

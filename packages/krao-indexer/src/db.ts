@@ -634,7 +634,38 @@ export interface ImpersonationStateTable {
   value: string
 }
 
+/** The category of a hashtag, by the AI or by an admin (see ai/) */
+export interface TagCategoryTable {
+  /** Lowercase, without # */
+  tag: string
+  /** An id of ai/tag-categories.json */
+  category: string
+  /** 0 to 1; 1 for admin categories */
+  confidence: number
+  /** 'admin' wins over 'ai' and is never changed by the AI */
+  source: 'ai' | 'admin'
+  /** The AI model, for 'ai' */
+  model: string | null
+  classifiedAt: string
+}
+
+/** One AI model call and its estimated cost (see ai/usage.ts) */
+export interface AiUsageTable {
+  id: Generated<number>
+  /** UTC date, YYYY-MM-DD: the daily budget counts per day */
+  day: string
+  model: string
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  costUsd: number
+  createdAt: string
+}
+
 export interface DatabaseSchema {
+  tag_category: TagCategoryTable
+  ai_usage: AiUsageTable
   actor_profile: ActorProfileTable
   verification: VerificationTable
   avatar_hash: AvatarHashTable
@@ -1289,6 +1320,36 @@ const migrations = {
         .addColumn('key', 'varchar', (col) => col.primaryKey())
         .addColumn('value', 'varchar', (col) => col.notNull())
         .execute()
+    },
+  },
+  /** M36: AI hashtag categories and what the AI calls cost (see ai/) */
+  '014-ai-tags': {
+    up: async (db: Kysely<any>) => {
+      await db.schema
+        .createTable('tag_category')
+        .addColumn('tag', 'varchar', (col) => col.primaryKey())
+        .addColumn('category', 'varchar', (col) => col.notNull())
+        .addColumn('confidence', 'real', (col) => col.notNull())
+        .addColumn('source', 'varchar', (col) => col.notNull())
+        .addColumn('model', 'varchar')
+        .addColumn('classifiedAt', 'varchar', (col) => col.notNull())
+        .execute()
+      await sql`create index tag_category_category_idx on tag_category (category)`.execute(
+        db,
+      )
+      await db.schema
+        .createTable('ai_usage')
+        .addColumn('id', 'integer', (col) => col.primaryKey().autoIncrement())
+        .addColumn('day', 'varchar', (col) => col.notNull())
+        .addColumn('model', 'varchar', (col) => col.notNull())
+        .addColumn('inputTokens', 'integer', (col) => col.notNull())
+        .addColumn('outputTokens', 'integer', (col) => col.notNull())
+        .addColumn('cacheReadTokens', 'integer', (col) => col.notNull())
+        .addColumn('cacheWriteTokens', 'integer', (col) => col.notNull())
+        .addColumn('costUsd', 'real', (col) => col.notNull())
+        .addColumn('createdAt', 'varchar', (col) => col.notNull())
+        .execute()
+      await sql`create index ai_usage_day_idx on ai_usage (day)`.execute(db)
     },
   },
 }
