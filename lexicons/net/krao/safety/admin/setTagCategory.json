@@ -1,0 +1,48 @@
+{
+  "lexicon": 1,
+  "id": "net.krao.safety.admin.setTagCategory",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Set the category of a hashtag by hand (an admin category wins over the AI's and is never changed by it), or clear it (the AI classifies the hashtag again). Logged. Safety admins only; requires service auth for the indexer.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["tag"],
+          "properties": {
+            "tag": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "The hashtag, with or without #; stored lowercase."
+            },
+            "category": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "A category id of net.krao.discovery.getTagCategories. Omit to clear the hashtag's category."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["tag"],
+          "properties": {
+            "tag": { "type": "string", "maxLength": 64 },
+            "view": {
+              "type": "ref",
+              "ref": "net.krao.safety.defs#tagCategoryView",
+              "description": "The hashtag's category now; absent when it was cleared."
+            }
+          }
+        }
+      },
+      "errors": [
+        { "name": "UnknownCategory", "description": "Not a category id." },
+        { "name": "InvalidTag", "description": "Not a hashtag." }
+      ]
+    }
+  }
+}

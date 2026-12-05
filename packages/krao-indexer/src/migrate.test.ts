@@ -28,6 +28,7 @@ describe('migrateDb', () => {
       '011-miniapps',
       '012-admin-audit',
       '013-impersonation',
+      '014-ai-tags',
     ])
     await db.destroy()
   })
@@ -61,6 +62,7 @@ describe('migrateDb', () => {
       '011-miniapps',
       '012-admin-audit',
       '013-impersonation',
+      '014-ai-tags',
     ])
     await db.destroy()
   })

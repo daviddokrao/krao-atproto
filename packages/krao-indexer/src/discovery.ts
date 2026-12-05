@@ -1,4 +1,6 @@
 import { sql } from 'kysely'
+import { SPAM_CATEGORY } from './ai/tag-categories.js'
+import { MalformedCursorError } from './ai/tag-store.js'
 import {
   type Database,
   type FeedFollowTable,
@@ -271,9 +273,14 @@ export type TrendingTag = {
   postCount: number
   startedAt: string
   dids: string[]
+  /** The hashtag's category (M36); unset when it has none yet */
+  category?: string
 }
 
-/** Hashtags used in the most posts this week, most used first */
+/**
+ * Hashtags used in the most posts this week, most used first. Spam hashtags
+ * (M36) are left out.
+ */
 export async function trendingTags(
   db: Database,
   limit: number,
@@ -293,15 +300,92 @@ export async function trendingTags(
     .where(visibleDid('did'))
     // Krao safety: posts linking to phishing or drainer sites do not count
     .where('uri', 'not in', (eb) => eb.selectFrom('unsafe_post').select('uri'))
+    // M36: hashtags the AI or an admin called spam
+    .where('tag', 'not in', (eb) =>
+      eb
+        .selectFrom('tag_category')
+        .select('tag')
+        .where('category', '=', SPAM_CATEGORY),
+    )
     .groupBy('tag')
     .orderBy('postCount', 'desc')
     .orderBy('lastAt', 'desc')
     .limit(limit)
     .execute()
+  const categories = rows.length
+    ? await db
+        .selectFrom('tag_category')
+        .select(['tag', 'category'])
+        .where(
+          'tag',
+          'in',
+          rows.map((row) => row.tag),
+        )
+        .execute()
+    : []
+  const categoryOf = new Map(categories.map((c) => [c.tag, c.category]))
   return rows.map((row) => ({
     tag: row.tag,
     postCount: Number(row.postCount),
     startedAt: row.startedAt,
     dids: row.dids ? row.dids.split(',').slice(0, 5) : [],
+    ...(categoryOf.has(row.tag) ? { category: categoryOf.get(row.tag) } : {}),
   }))
+}
+
+export type CategoryTag = { tag: string; postCount: number }
+
+/**
+ * Hashtags of a category used this week, most used first (then by name).
+ * Spam hashtags are never listed. The cursor is the last hashtag's count and
+ * name: counts move between pages, a hashtag can be skipped or repeated.
+ */
+export async function tagsByCategory(
+  db: Database,
+  category: string,
+  opts: { limit: number; cursor?: string; now?: number },
+): Promise<{ tags: CategoryTag[]; cursor?: string }> {
+  if (category === SPAM_CATEGORY) return { tags: [] }
+  const since = new Date(
+    (opts.now ?? Date.now()) - TRENDING_WINDOW_MS,
+  ).toISOString()
+  const count = sql<number>`count(distinct feed_tag.uri)`
+  let qb = db
+    .selectFrom('feed_tag')
+    .innerJoin('tag_category', 'tag_category.tag', 'feed_tag.tag')
+    .select(['feed_tag.tag as tag', count.as('postCount')])
+    .where('tag_category.category', '=', category)
+    .where('feed_tag.indexedAt', '>=', since)
+    .where(visibleDid('feed_tag.did'))
+    .where('feed_tag.uri', 'not in', (eb) =>
+      eb.selectFrom('unsafe_post').select('uri'),
+    )
+    .groupBy('feed_tag.tag')
+    .orderBy('postCount', 'desc')
+    .orderBy('feed_tag.tag', 'asc')
+    .limit(opts.limit + 1)
+  if (opts.cursor) {
+    const at = opts.cursor.indexOf(':')
+    const lastCount = Number(opts.cursor.slice(0, at))
+    if (at < 1 || !Number.isInteger(lastCount)) {
+      throw new MalformedCursorError('Malformed cursor')
+    }
+    const lastTag = opts.cursor.slice(at + 1)
+    qb = qb.having(
+      sql<boolean>`${count} < ${lastCount} or (${count} = ${lastCount} and feed_tag.tag > ${lastTag})`,
+    )
+  }
+  const rows = await qb.execute()
+  const page = rows.slice(0, opts.limit).map((row) => ({
+    tag: row.tag,
+    postCount: Number(row.postCount),
+  }))
+  const last = page[page.length - 1]
+  return {
+    tags: page,
+    cursor:
+      rows.length > opts.limit && last
+        ? `${last.postCount}:${last.tag}`
+        : undefined,
+  }
 }

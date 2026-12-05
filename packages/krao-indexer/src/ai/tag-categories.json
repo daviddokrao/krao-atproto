@@ -1,0 +1,68 @@
+[
+  {
+    "id": "crypto",
+    "vi": "Crypto",
+    "en": "Crypto",
+    "hint": "coins, trading, wallets, blockchains, market talk"
+  },
+  {
+    "id": "defi",
+    "vi": "DeFi",
+    "en": "DeFi",
+    "hint": "decentralized finance: swaps, lending, staking, yield, liquidity"
+  },
+  {
+    "id": "nft",
+    "vi": "NFT",
+    "en": "NFT",
+    "hint": "NFT collections, digital art, collectibles, minting"
+  },
+  {
+    "id": "news",
+    "vi": "Tin tức",
+    "en": "News",
+    "hint": "current events, politics, economy, announcements"
+  },
+  {
+    "id": "tech",
+    "vi": "Công nghệ",
+    "en": "Technology",
+    "hint": "software, AI, gadgets, programming, web3 development"
+  },
+  {
+    "id": "entertainment",
+    "vi": "Giải trí",
+    "en": "Entertainment",
+    "hint": "music, film, games, memes, celebrities"
+  },
+  {
+    "id": "sports",
+    "vi": "Thể thao",
+    "en": "Sports",
+    "hint": "football, matches, athletes, fitness competitions"
+  },
+  {
+    "id": "lifestyle",
+    "vi": "Đời sống",
+    "en": "Lifestyle",
+    "hint": "food, travel, fashion, health, daily life"
+  },
+  {
+    "id": "community",
+    "vi": "Cộng đồng Krao",
+    "en": "Krao community",
+    "hint": "Krao itself, its events, creators, communities and meetups"
+  },
+  {
+    "id": "spam",
+    "vi": "Spam/Lừa đảo",
+    "en": "Spam/Scams",
+    "hint": "scams, phishing, fake giveaways, pump groups, mass advertising, adult spam"
+  },
+  {
+    "id": "other",
+    "vi": "Khác",
+    "en": "Other",
+    "hint": "anything that fits none of the above"
+  }
+]

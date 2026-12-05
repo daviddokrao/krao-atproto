@@ -30,6 +30,7 @@ const ALL = [
   'growth',
   'miniapps',
   'safety2',
+  'ai-hashtag',
   // Moves the Anvil clock 31 days forward, so it runs last
   'membership',
 ]

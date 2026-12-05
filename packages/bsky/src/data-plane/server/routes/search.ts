@@ -166,7 +166,14 @@ export default (db: Database): Partial<ServiceImpl<typeof Service>> => {
 
     async searchPostsV2(req) {
       const author = req.filters?.authors?.[0]
-      const baseQuery = req.params?.query ?? ''
+      // Krao: the hashtag filter (the app's /hashtag/<tag> screen sends only
+      // this, with an empty query) is matched as "#tag" words in the text;
+      // without it every post matched
+      const hashtags = (req.filters?.hashtags ?? [])
+        .map((tag) => tag.replace(/^#/, '').trim())
+        .filter(Boolean)
+        .map((tag) => `#${tag}`)
+      const baseQuery = [req.params?.query ?? '', ...hashtags].join(' ').trim()
       const term = author ? `${baseQuery} from:${author}` : baseQuery
       const { uris, cursor } = await searchPostsImpl({
         term,

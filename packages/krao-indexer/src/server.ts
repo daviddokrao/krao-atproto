@@ -19,6 +19,7 @@ import {
 import { utf8Prefix } from './abi-decode.js'
 import { InvalidAddressError, checkAddresses } from './address-check.js'
 import type { AdminAuditLog, RoleCheck } from './admin-roles.js'
+import { addTagCategoryRoutes } from './ai/tag-routes.js'
 import { catchAsyncErrors, errorHandler } from './async-routes.js'
 import { cachedValue } from './cache.js'
 import type { EvmRpc } from './chain.js'
@@ -406,6 +407,14 @@ export function createApp(
     idResolver,
     gateDid,
     safety: opts.safety,
+    admins: opts.safetyAdmins ?? new Set(),
+    audit: opts.audit,
+  })
+
+  // M36: hashtag categories (public), and the admins' overrides
+  addTagCategoryRoutes(server, db, {
+    idResolver,
+    gateDid,
     admins: opts.safetyAdmins ?? new Set(),
     audit: opts.audit,
   })

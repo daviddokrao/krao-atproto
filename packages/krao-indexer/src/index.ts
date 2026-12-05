@@ -9,6 +9,9 @@ import {
   RewardsRoles,
   roleCheck,
 } from './admin-roles.js'
+import type { AlertSender } from './ai/alert.js'
+import type { TagClassifier } from './ai/classifier.js'
+import { PdsPostTextReader, TagWorker } from './ai/tag-worker.js'
 import { EvmRpc } from './chain.js'
 import { type Database, createDb, migrateDb } from './db.js'
 import { HolderFeeds } from './holders.js'
@@ -42,6 +45,9 @@ export * from './miniapp.js'
 export * from './admin-roles.js'
 export * from './impersonation.js'
 export * from './lookalike.js'
+export * from './ai/classifier.js'
+export * from './ai/tag-categories.js'
+export * from './ai/tag-worker.js'
 
 export type KraoIndexerConfig = {
   port: number
@@ -163,6 +169,25 @@ export type KraoIndexerConfig = {
    */
   trustedVerifierDids?: string[]
   ozone?: { url: string; adminPassword: string }
+  /**
+   * AI hashtag categories (M36), see ai/. Without a classifier there are no
+   * AI categories (admin categories still work).
+   */
+  ai?: {
+    classifier?: TagClassifier
+    /** Time between rounds (default 10 minutes) */
+    intervalMs?: number
+    /** Hashtags in this week's top N (default 50)... */
+    trendingTop?: number
+    /** ...or in at least this many posts this week (default 5) get a category */
+    minPosts?: number
+    /** Estimated US dollars per day (default 5) */
+    dailyBudgetUsd?: number
+    /** Confidence the AI needs for "spam" (default 0.7) */
+    spamMinConfidence?: number
+    /** Told when the budget is used up (KRAO_ALERT_WEBHOOK_URL) */
+    alert?: AlertSender
+  }
 }
 
 export class KraoIndexer {
@@ -183,6 +208,7 @@ export class KraoIndexer {
     public audit: AdminAuditOutbox,
     private trustedVerifiers: Set<string>,
     public impersonation?: ImpersonationWatcher,
+    public tagWorker?: TagWorker,
   ) {
     audit.onQueued = () => this.deliverAudit()
     if (impersonation) {
@@ -345,6 +371,14 @@ export class KraoIndexer {
         })
       : undefined
     indexer.impersonation = impersonation
+    const pdsUrl = cfg.pdsUrl ?? cfg.firehoseUrl.replace(/^ws/, 'http')
+    const tagWorker = cfg.ai?.classifier
+      ? new TagWorker(db, {
+          ...cfg.ai,
+          classifier: cfg.ai.classifier,
+          postText: new PdsPostTextReader(pdsUrl),
+        })
+      : undefined
     const kraoIndexer = new KraoIndexer(
       cfg,
       db,
@@ -388,6 +422,7 @@ export class KraoIndexer {
       audit,
       trustedVerifiers,
       impersonation,
+      tagWorker,
     )
     kraoIndexer.unsuggestedDids = unsuggestedDids
     return kraoIndexer
@@ -401,6 +436,7 @@ export class KraoIndexer {
     this.indexer.start()
     this.safety.start()
     this.tokens.start()
+    this.tagWorker?.start()
     this.server = this.app.listen(this.cfg.port)
     await once(this.server, 'listening')
     // Retries of the admin log (entries are sent as soon as they are queued)
@@ -435,6 +471,7 @@ export class KraoIndexer {
   async destroy(): Promise<void> {
     clearInterval(this.auditTimer)
     clearInterval(this.impersonationTimer)
+    this.tagWorker?.destroy()
     await this.indexer.destroy()
     await this.safety.destroy()
     await this.tokens.destroy()
